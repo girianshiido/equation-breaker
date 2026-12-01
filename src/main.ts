@@ -60,7 +60,10 @@ let clockTick = Date.now();
 function tickClock() { const now = Date.now(); if (g && !g.won && screen === 'game' && !document.hidden && !dialog.open)
     g.elapsed += Math.max(0, now - clockTick); if (g)
     g.started = now; clockTick = now; }
-let offlineReady = false, waitingWorker: ServiceWorker | null = null;
+let offlineReady = false;
+let serviceWorkerRegistration: ServiceWorkerRegistration | undefined;
+let waitingWorker: ServiceWorker | null = null;
+let applyingUpdate = false;
 let recovered = restore(save.active);
 const icon = (name: string) => ({ play: '▷', map: '⊞', practice: '⌁', trophy: '✦', settings: '⚙', back: '←', hint: '◉', undo: '↶', history: '≡', check: '✓', sound: '♪' }[name] || name);
 const stars = (n: number) => `<span class="stars" aria-label="${n} étoiles sur 3">${'★'.repeat(n)}<span>${'☆'.repeat(3 - n)}</span></span>`;
@@ -81,7 +84,7 @@ function checkpoint() { tickClock(); if(curveBridge&&g){curveBridge.checkpoint(g
 } }
 function prefs() { const p = save.prefs; document.documentElement.dataset.motion = String(p.motion && !p.lite); document.documentElement.dataset.contrast = String(p.contrast); document.documentElement.dataset.large = String(p.large); document.documentElement.dataset.theme = p.theme; document.documentElement.dataset.memberLabels = String(p.memberLabels); }
 prefs();
-function shell(body: string, active = 'home') { functionUI?.detach();systemsUI?.detach();curvesUI?.detach(); disposeGestures?.(); disposeGestures = null; tickClock(); app.innerHTML = `<div class="app-shell"><header class="topbar"><button class="brand" data-screen="home" aria-label="Equation Breaker, accueil"><span class="brand-mark">E<span>∕</span>B</span><span>EQUATION<span class="brand-break">BREAKER<span class="brand-dot">.</span></span></span></button><nav class="desktop-nav" aria-label="Navigation principale"><button data-screen="home" class="${active === 'home' ? 'active' : ''}">Accueil</button><button data-screen="worlds" class="${active === 'worlds' ? 'active' : ''}">Campagne</button><button data-screen="practice" class="${active === 'practice' ? 'active' : ''}">Laboratoire</button></nav><div class="top-tools"><span class="star-total">✦ <b>${totalStars()}</b><span> / ${campaignStarCount}</span></span><button id="sound-toggle" class="icon-button sound-toggle" aria-label="${save.prefs.sound ? 'Couper les sons' : 'Activer les sons'}" aria-pressed="${save.prefs.sound}">${soundIcon(save.prefs.sound)}</button><button class="icon-button" data-screen="settings" aria-label="Paramètres">⚙</button></div></header><main id="main" tabindex="-1">${warning ? `<p class="warning">${escape(warning)}</p>` : ''}${body}</main><footer class="footer"><span><span class="status-dot ${offlineReady ? 'ready' : ''}"></span> ${offlineReady ? 'Prêt pour le hors-ligne' : 'Laboratoire d’algèbre · sans compte'}</span><span>Comprendre. Transformer. Réussir.</span>${waitingWorker ? button('update', 'Mise à jour disponible', 'text-button') : ''}</footer>${screen !== 'game' ? `<nav class="mobile-nav" aria-label="Navigation mobile"><button data-screen="home" ${active === 'home' ? 'aria-current="page"' : ''}>⌂<span>Accueil</span></button><button data-screen="worlds" ${active === 'worlds' ? 'aria-current="page"' : ''}>⊞<span>Mondes</span></button><button data-screen="practice" ${active === 'practice' ? 'aria-current="page"' : ''}>⌁<span>Labo</span></button><button data-screen="badges" ${active === 'badges' ? 'aria-current="page"' : ''}>✦<span>Succès</span></button></nav>` : ''}</div>`; bindGlobal(); }
+function shell(body: string, active = 'home') { functionUI?.detach();systemsUI?.detach();curvesUI?.detach(); disposeGestures?.(); disposeGestures = null; tickClock(); app.innerHTML = `<div class="app-shell"><header class="topbar"><button class="brand" data-screen="home" aria-label="Equation Breaker, accueil"><span class="brand-mark">E<span>∕</span>B</span><span>EQUATION<span class="brand-break">BREAKER<span class="brand-dot">.</span></span></span></button><nav class="desktop-nav" aria-label="Navigation principale"><button data-screen="home" class="${active === 'home' ? 'active' : ''}">Accueil</button><button data-screen="worlds" class="${active === 'worlds' ? 'active' : ''}">Campagne</button><button data-screen="practice" class="${active === 'practice' ? 'active' : ''}">Laboratoire</button></nav><div class="top-tools"><span class="star-total">✦ <b>${totalStars()}</b><span> / ${campaignStarCount}</span></span><button id="sound-toggle" class="icon-button sound-toggle" aria-label="${save.prefs.sound ? 'Couper les sons' : 'Activer les sons'}" aria-pressed="${save.prefs.sound}">${soundIcon(save.prefs.sound)}</button><button class="icon-button settings-button" data-screen="settings" aria-label="Paramètres">⚙<span class="update-light" aria-hidden="true" hidden></span></button></div></header><main id="main" tabindex="-1">${warning ? `<p class="warning">${escape(warning)}</p>` : ''}${body}</main><footer class="footer"><span><span class="status-dot ${offlineReady ? 'ready' : ''}"></span> ${offlineReady ? 'Prêt pour le hors-ligne' : 'Laboratoire d’algèbre · sans compte'}</span><span>Comprendre. Transformer. Réussir.</span></footer>${screen !== 'game' ? `<nav class="mobile-nav" aria-label="Navigation mobile"><button data-screen="home" ${active === 'home' ? 'aria-current="page"' : ''}>⌂<span>Accueil</span></button><button data-screen="worlds" ${active === 'worlds' ? 'aria-current="page"' : ''}>⊞<span>Mondes</span></button><button data-screen="practice" ${active === 'practice' ? 'aria-current="page"' : ''}>⌁<span>Labo</span></button><button data-screen="badges" ${active === 'badges' ? 'aria-current="page"' : ''}>✦<span>Succès</span></button></nav>` : ''}</div>`; bindGlobal(); }
 function home() { screen = 'home'; const next = frontier(), w = campaignWorlds[next.world], bs = badges(save), earned = bs.filter(b => b.value >= b.target).length; shell(`<section class="hero"><div class="hero-copy"><div class="eyebrow"><span class="tiny-square"></span> LE POUVOIR DE L’ÉGALITÉ</div><h1>Chaque équation<br>peut être <em>libérée.</em></h1><p class="hero-description">Touche les termes. Transforme l’équilibre. <br>À toi de libérer l’inconnue.</p><div class="hero-actions">${button('play', `<span>▷</span> ${completed() ? 'Continuer l’aventure' : 'Entrer dans l’arène'} <span>→</span>`, 'primary')}${(g&&!g.won||recovered)?button('resume','Reprendre mon équation','secondary'):''}${save.systems.active&&canResumeSystem(save.systems.active.level)?button('resume-system','Reprendre mon système linéaire','secondary'):''}${save.curves.active&&canResumeCurve(save.curves.active.level)?button('resume-curve','Reprendre mon système du second degré','secondary'):''}${functionDraft()?button('resume-function','Reprendre mon équation avec fonctions','secondary'):''}</div><div class="hero-meta"><span>${campaignWorlds.length} mondes à explorer</span><span>Sans limite de temps</span></div></div><div class="hero-art" aria-hidden="true"><div class="orbit orbit-one"></div><div class="orbit orbit-two"></div><span class="art-label">EXPÉRIENCE 001</span><span class="float-symbol symbol-one">+</span><span class="float-symbol symbol-two">÷</span><div class="art-equation"><div class="art-block">x <span>+ 3</span></div><span class="art-equal">=</span><div class="art-block art-number">8</div></div><div class="art-operation"><span>− 3</span><span>− 3</span></div><span class="art-line"></span><div class="art-solved">x <span>=</span> 5<span class="art-check">✓</span></div><span class="art-caption">MÊME OPÉRATION. MÊME ÉQUILIBRE.</span></div></section><div class="section-heading"><div><p class="eyebrow">TA PROCHAINE ÉTAPE</p><h2>Le laboratoire t’attend.</h2></div><button data-screen="worlds" class="text-button">Tous les mondes <span>↗</span></button></div><div class="home-panels"><button class="continue-card" id="continue" style="--world:${w.color}"><span class="world-symbol">${w.symbol}</span><span class="continue-info"><small>MONDE ${next.world + 1} · NIVEAU ${next.index + 1}</small><strong>${escape(next.title)}</strong><span>${escape(w.name)} · ${escape(w.subtitle)}</span></span><span class="circle-arrow">→</span></button><button class="compact-card" data-screen="stats"><span class="mini-icon">↗</span><span><strong>${completed()}<small> / ${campaignStageCount}</small></strong><span>Expériences réussies</span></span></button><button class="compact-card" data-screen="badges"><span class="mini-icon gold">✦</span><span><strong>${earned}<small> / 12</small></strong><span>Succès débloqués</span></span></button></div><div class="section-heading world-preview-heading"><div><p class="eyebrow">UN GESTE, UNE NOUVELLE COMPÉTENCE</p><h2>Explore les ${campaignWorlds.length} mondes.</h2></div></div><div class="world-grid">${campaignWorlds.map((w, i) => worldCard(i, true)).join('')}</div><div class="home-shortcuts"><button data-screen="stats" class="text-button">↗ Mes statistiques</button><button data-screen="badges" class="text-button">✦ Mes succès</button></div><div class="bottom-callout"><span>⌁</span><div><strong>Un peu de pratique, beaucoup de déclics.</strong><p>Le laboratoire crée des équations et des systèmes inédits dans tes mondes débloqués.</p></div><button data-screen="practice" class="secondary">S’entraîner ↗</button></div>`); bind('play', () => { openStage(next); }); bind('continue', () => { openStage(next); }); bind('resume',resume);bind('resume-system',()=>{const l=save.systems.active?getSystemLevel(save.systems.active.level):undefined;if(l)systemsScreen(l.world,true);});bind('resume-curve',()=>curvesScreen(true));bind('resume-function',resumeFunction);bindWorlds(); }
 function openStage(stage:CampaignStage){mode='campaign';if(!campaignStageUnlocked(save,stage.id))return worldMap();if(stage.kind==='function')openFunction(getFunctionLevel(stage.id)!);else if(stage.kind==='curve')curvesScreen(false,stage.id);else if(stage.kind==='system')systemsScreen(stage.world===6?2:3,false,stage.id);else openLevel(campaign.find(l=>l.id===stage.id)!);}
 function worldCard(i:number,preview=false){const w=campaignWorlds[i],levels=campaignStages.filter(l=>l.world===i),done=levels.filter(l=>stageResult(save,l)).length,locked=!campaignWorldUnlocked(save,i);return `<button class="world-card ${locked?'locked':''}" data-world="${i}" style="--world:${w.color}" ${locked?'aria-disabled="true"':''}><span class="world-top"><span class="world-symbol">${w.symbol}</span><span class="world-number">${String(i+1).padStart(2,'0')} / ${campaignWorlds.length} ${locked?'⌑':''}</span></span><strong>${w.name}</strong><span class="world-subtitle">${w.subtitle}</span><span class="world-bottom"><span>${locked?'Termine les niveaux précédents':`${done} / ${levels.length} expériences`}</span><span>${locked?'⌑':'→'}</span></span><span class="progress-track"><span style="width:${done/levels.length*100}%"></span></span></button>`;}
@@ -468,7 +471,10 @@ function settings() { const fromCurves=chosenWorld===8&&!!save.curves.active;con
     keyof typeof p,
     string,
     string
-][] = [['sound', 'Sons', 'Petites mélodies cristallines, volume doux.'], ['motion', 'Animations', 'Impulsions courtes et fusion des blocs.'], ['lite', 'Mode léger', 'Réduit les effets pour les appareils modestes.'], ['contrast', 'Contraste renforcé', 'Contours plus nets et texte plus contrasté.'], ['large', 'Texte agrandi', 'Plus de confort pour lire les explications.'], ['explainSteps', 'Expliquer chaque étape', 'Afficher un aperçu explicatif avant d’appliquer une transformation.'], ['memberLabels', 'Afficher les noms des membres', 'Repères centrés au-dessus des expressions.'], ['timer', 'Afficher le chronomètre', 'Facultatif dans tous les modes ; sans effet sur les étoiles.']]; shell(`<section class="page-head compact"><p class="eyebrow">À TON RYTHME</p><h1>Ton laboratoire,<br><em>tes réglages.</em></h1></section><div class="settings-panel">${toggles.map(([k, title, description]) => `<label class="setting"><span><strong>${title}</strong><small>${description}</small></span><input type="checkbox" data-pref="${k}" ${p[k] ? 'checked' : ''}><span class="switch" aria-hidden="true"></span></label>`).join('')}<div class="setting"><span><strong>Couleur de l’arène</strong><small>Les thèmes se débloquent avec tes étoiles.</small></span><select id="theme" aria-label="Thème de couleur"><option value="mint" ${p.theme === 'mint' ? 'selected' : ''}>Menthe</option><option value="blue" ${p.theme === 'blue' ? 'selected' : ''} ${totalStars() < 12 ? 'disabled' : ''}>Ion bleu · 12 ★</option><option value="rose" ${p.theme === 'rose' ? 'selected' : ''} ${totalStars() < 36 ? 'disabled' : ''}>Plasma rose · 36 ★</option></select></div><section class="install-panel"><h2>Emporter Equation Breaker</h2><p id="offline-state">${offlineReady ? 'Tous les fichiers sont en cache. Le jeu est prêt à fonctionner hors ligne.' : 'La mise en cache se prépare après le chargement complet.'}</p>${button('install', installPrompt ? 'Installer l’application' : 'Comment installer ?', 'secondary')}<p>Sur iPhone/iPad : Partager → Sur l’écran d’accueil. Sur Android : menu du navigateur → Installer l’application.</p></section><div class="data-actions">${button('export', 'Exporter ma progression', 'secondary')}${button('import', 'Importer une progression', 'secondary')}${button('reset', 'Remettre à zéro', 'danger')}</div><input id="import-file" type="file" accept="application/json" hidden></div>${fromFunction?button('back-function','← Reprendre l’équation','primary back-game'):fromCurves?button('back-curves','← Reprendre le système du second degré','primary back-game'):fromSystems ? button('back-systems','← Reprendre les systèmes','primary back-game') : g && !g.won ? button('back-game', '← Reprendre ma partie', 'primary back-game') : ''}`); document.querySelectorAll<HTMLInputElement>('[data-pref]').forEach(input => input.onchange = () => { const key = input.dataset.pref as 'sound' | 'motion' | 'lite' | 'contrast' | 'large' | 'timer' | 'memberLabels' | 'explainSteps'; p[key] = input.checked; if (key === 'explainSteps' && g) feedback = p.explainSteps ? g.s.why : g.s.label; if (key === 'sound') { if (!p.sound) soundBank.stop(); refreshSoundControls(); } prefs(); store(); if (key === 'sound' && p.sound)
+][] = [['sound', 'Sons', 'Petites mélodies cristallines, volume doux.'], ['motion', 'Animations', 'Impulsions courtes et fusion des blocs.'], ['lite', 'Mode léger', 'Réduit les effets pour les appareils modestes.'], ['contrast', 'Contraste renforcé', 'Contours plus nets et texte plus contrasté.'], ['large', 'Texte agrandi', 'Plus de confort pour lire les explications.'], ['explainSteps', 'Expliquer chaque étape', 'Afficher un aperçu explicatif avant d’appliquer une transformation.'], ['memberLabels', 'Afficher les noms des membres', 'Repères centrés au-dessus des expressions.'], ['timer', 'Afficher le chronomètre', 'Facultatif dans tous les modes ; sans effet sur les étoiles.']]; shell(`<section class="page-head compact"><p class="eyebrow">À TON RYTHME</p><h1>Ton laboratoire,<br><em>tes réglages.</em></h1></section><div class="settings-panel"><div class="setting update-setting" id="update-setting" hidden>
+        <span><strong>Mise à jour disponible</strong><small>La partie est sauvegardée avant le rechargement.</small></span>
+        ${button('update', 'Installer', 'primary update-action')}
+    </div>${toggles.map(([k, title, description]) => `<label class="setting"><span><strong>${title}</strong><small>${description}</small></span><input type="checkbox" data-pref="${k}" ${p[k] ? 'checked' : ''}><span class="switch" aria-hidden="true"></span></label>`).join('')}<div class="setting"><span><strong>Couleur de l’arène</strong><small>Les thèmes se débloquent avec tes étoiles.</small></span><select id="theme" aria-label="Thème de couleur"><option value="mint" ${p.theme === 'mint' ? 'selected' : ''}>Menthe</option><option value="blue" ${p.theme === 'blue' ? 'selected' : ''} ${totalStars() < 12 ? 'disabled' : ''}>Ion bleu · 12 ★</option><option value="rose" ${p.theme === 'rose' ? 'selected' : ''} ${totalStars() < 36 ? 'disabled' : ''}>Plasma rose · 36 ★</option></select></div><section class="install-panel"><h2>Emporter Equation Breaker</h2><p id="offline-state">${offlineReady ? 'Tous les fichiers sont en cache. Le jeu est prêt à fonctionner hors ligne.' : 'La mise en cache se prépare après le chargement complet.'}</p>${button('install', installPrompt ? 'Installer l’application' : 'Comment installer ?', 'secondary')}<p>Sur iPhone/iPad : Partager → Sur l’écran d’accueil. Sur Android : menu du navigateur → Installer l’application.</p></section><div class="data-actions">${button('export', 'Exporter ma progression', 'secondary')}${button('import', 'Importer une progression', 'secondary')}${button('reset', 'Remettre à zéro', 'danger')}</div><input id="import-file" type="file" accept="application/json" hidden></div>${fromFunction?button('back-function','← Reprendre l’équation','primary back-game'):fromCurves?button('back-curves','← Reprendre le système du second degré','primary back-game'):fromSystems ? button('back-systems','← Reprendre les systèmes','primary back-game') : g && !g.won ? button('back-game', '← Reprendre ma partie', 'primary back-game') : ''}`); document.querySelectorAll<HTMLInputElement>('[data-pref]').forEach(input => input.onchange = () => { const key = input.dataset.pref as 'sound' | 'motion' | 'lite' | 'contrast' | 'large' | 'timer' | 'memberLabels' | 'explainSteps'; p[key] = input.checked; if (key === 'explainSteps' && g) feedback = p.explainSteps ? g.s.why : g.s.label; if (key === 'sound') { if (!p.sound) soundBank.stop(); refreshSoundControls(); } prefs(); store(); if (key === 'sound' && p.sound)
     tone('tap'); }); bind('theme', () => { }, 'change'); document.querySelector<HTMLSelectElement>('#theme')!.onchange = e => { p.theme = (e.target as HTMLSelectElement).value as typeof p.theme; prefs(); store(); }; bind('back-game',gameScreen);bind('back-function',resumeFunction);bind('back-curves',()=>curvesScreen(true)); bind('back-systems',()=>systemsScreen(chosenWorld===7?3:2,true)); bind('install', async () => { if (installPrompt) {
     await installPrompt.prompt();
     await installPrompt.userChoice;
@@ -499,11 +505,48 @@ function bindGlobal() {
         refreshSoundControls();
     });
  document.querySelectorAll<HTMLButtonElement>('[data-screen]').forEach(b => b.onclick = () => { if (screen === 'game')
-    checkpoint(); navigate(b.dataset.screen!); }); bind('update', () => { if (waitingWorker) {
+    checkpoint(); navigate(b.dataset.screen!); });
+    bind('update', applyAvailableUpdate);
+    refreshUpdateUI();
+}
+
+function refreshUpdateUI() {
+    const available = !!waitingWorker || applyingUpdate;
+    const settingsButton = app.querySelector('[data-screen="settings"]');
+    settingsButton?.setAttribute('aria-label', available ? 'Paramètres, mise à jour disponible' : 'Paramètres');
+    const light = settingsButton?.querySelector<HTMLElement>('.update-light');
+    if (light) light.hidden = !available;
+    const row = app.querySelector<HTMLElement>('#update-setting');
+    if (row) row.hidden = !available;
+    const action = app.querySelector<HTMLButtonElement>('#update');
+    if (action) {
+        action.disabled = applyingUpdate;
+        action.textContent = applyingUpdate ? 'Installation…' : 'Installer';
+    }
+}
+
+function readWaitingWorker() {
+    const next = serviceWorkerRegistration?.waiting ?? null;
+    if (next === waitingWorker) return;
+    waitingWorker = next;
+    refreshUpdateUI();
+    if (next) announce('Une mise à jour est disponible dans les paramètres.');
+}
+
+function applyAvailableUpdate() {
+    readWaitingWorker();
+    if (!waitingWorker || applyingUpdate) return;
     checkpoint();
+    applyingUpdate = true;
+    refreshUpdateUI();
     waitingWorker.postMessage({ type: 'SKIP_WAITING' });
-    navigator.serviceWorker.addEventListener('controllerchange', () => location.reload(), { once: true });
-} }); }
+}
+
+function checkForUpdate() {
+    if (serviceWorkerRegistration && !waitingWorker && !applyingUpdate)
+        void serviceWorkerRegistration.update().then(readWaitingWorker).catch(() => {});
+}
+
 function renameCurveMath(root:Element){const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);let node:Node|null;while(node=walker.nextNode())if(node.textContent?.includes('x'))node.textContent=node.textContent.replace(/(^|[^A-Za-zÀ-ÿ])x(?![A-Za-zÀ-ÿ])/g,'$1y');for(const el of root.querySelectorAll('[aria-label],[title]'))for(const name of ['aria-label','title'])if(el.hasAttribute(name))el.setAttribute(name,el.getAttribute(name)!.replace(/(^|[^A-Za-zÀ-ÿ])x(?![A-Za-zÀ-ÿ])/g,'$1y'));}
 function curvesScreen(resuming=false,id?:string){if(!campaignWorldUnlocked(save,8))return worldMap();systemsUI?.detach();curvesUI?.detach();screen='curves';chosenWorld=8;const training=getCurveLevel(id??(resuming?save.curves.active?.level??'':''))?.seed!==undefined;history.replaceState(null,'',training?'#laboratory':'#world-9');curvesUI=new CurvesController({data:save.curves,canOpen:id=>training?canResumeCurve(id):campaignStageUnlocked(save,id),onWorlds:training?practice:worldMap,onLast:()=>functionMap(exponentialWorld),...(training?{onPracticeNext:trainCurve}:{}),render:html=>shell(html,training?'practice':'worlds'),save:store,sound:tone,solve:(game,draft,done,saveDraft,back)=>{
     const problem=draftProblem(game,draft),level=problem.level,r=game.state.reduction;
@@ -526,8 +569,10 @@ else if (to === 'practice')
     practice();
 else if (to === 'badges')
     achievements();
-else if (to === 'settings')
+else if (to === 'settings') {
     settings();
+    checkForUpdate();
+}
 else if (to === 'stats')
     statistics();
 else
@@ -574,12 +619,20 @@ window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); instal
 async function initPWA() { if (!('serviceWorker' in navigator) || import.meta.env.DEV)
     return; try {
     const reg = await navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`);
-    if (reg.waiting)
-        waitingWorker = reg.waiting;
-    reg.addEventListener('updatefound', () => { const worker = reg.installing; worker?.addEventListener('statechange', () => { if (worker.state === 'installed' && navigator.serviceWorker.controller) {
-        waitingWorker = worker;
-        announce('Une mise à jour est disponible. Ta partie sera sauvegardée avant de l’appliquer.');
-    } }); });
+    serviceWorkerRegistration = reg;
+    const watchInstallation = () => {
+        reg.installing?.addEventListener('statechange', readWaitingWorker);
+        readWaitingWorker();
+    };
+    reg.addEventListener('updatefound', watchInstallation);
+    watchInstallation();
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (applyingUpdate) location.reload();
+        else readWaitingWorker();
+    });
+    document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) checkForUpdate();
+    });
     await navigator.serviceWorker.ready;
     const response = await fetch(`${import.meta.env.BASE_URL}release.json`, { cache: 'no-store' });
     const release = await response.json() as {

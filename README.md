@@ -160,7 +160,7 @@ Les équations à deux solutions irrationnelles gardent des radicaux exacts : au
 
 Progression et préférences restent dans le `localStorage` de cet appareil, sous `equation-breaker-v1`. La progression Systèmes y est intégrée et possède une copie de compatibilité sous `equation-breaker-systems-v1`, afin de survivre à la réécriture du profil par une ancienne version encore en cache. Une sauvegarde de schéma inconnu/corrompue revient à un état valide avec avertissement. Un stockage indisponible laisse jouer en mémoire. L’export/import JSON se trouve dans les paramètres ; le remplacement et la remise à zéro demandent confirmation dans le jeu.
 
-Le service worker précache le jeu, tous ses niveaux, les icônes, ses styles, les polices et les bruitages. L’indication **Prêt pour le hors-ligne** apparaît seulement après vérification de la présence de tous les fichiers du build courant. Une nouvelle version reste en attente : elle n’interrompt pas silencieusement une équation. Le bouton de mise à jour sauvegarde la partie avant le rechargement.
+Le service worker précache le jeu, tous ses niveaux, les icônes, ses styles, les polices et les bruitages. L’indication **Prêt pour le hors-ligne** apparaît seulement après vérification de la présence de tous les fichiers du build courant. Lorsqu’une nouvelle version est prête, un voyant s’allume sur la roue dentée. La ligne **Mise à jour disponible** apparaît dans les paramètres, au-dessus de **Sons**. Le bouton **Installer** sauvegarde la partie avant de recharger le jeu.
 
 Sur Android/Chrome/Edge, utiliser Installer dans le menu. Sur iPhone/iPad, Partager → Sur l’écran d’accueil. L’installation native dépend du navigateur ; le hors-ligne requiert la fin du premier cache complet.
 

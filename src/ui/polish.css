@@ -297,3 +297,20 @@ button.primary:hover { background: #b0ffe4; }
   .game { padding-bottom:20px; }
   .game .game-controls { position:static; margin-top:0; padding:12px 0 0; border-top:1px solid #54718e32; background:none; box-shadow:none; justify-content:flex-start; }
 }
+
+.settings-button { position: relative; }
+.update-light {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #ffe192;
+    box-shadow: 0 0 0 2px var(--bg), 0 0 8px #ffc765a6;
+    pointer-events: none;
+}
+.update-setting[hidden] { display: none; }
+.update-setting { gap: 12px; cursor: default; }
+.update-setting strong { color: #ffe192; }
+.update-action { min-height: 44px; padding: 8px 14px; white-space: nowrap; }

@@ -21,7 +21,7 @@ catch {
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const url = `http://127.0.0.1:${server.address().port}/`;
 const browser = await chromium.launch({ headless: true, executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' });
-const page = await browser.newPage();
+const page = await browser.newPage({ viewport: { width: 320, height: 640 }, hasTouch: true, isMobile: true });
 try {
     // Reproduce a cached HTML document whose entry files belong to the prior release.
     const html = await readFile(join(dir,'index.html'),'utf8');
@@ -43,6 +43,13 @@ try {
     await page.evaluate(async () => navigator.serviceWorker.ready);
     await page.reload();
     await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+    const gear = page.locator('[data-screen="settings"]');
+    const light = gear.locator('.update-light');
+    const updateRow = page.locator('#update-setting');
+    assert.equal(await light.isVisible(), false, 'First installation is not an update');
+    await gear.click();
+    assert.equal(await updateRow.isVisible(), false);
+    await page.locator('.brand').click();
     await page.locator('#play').click();
     await page.locator('[data-node="l.1"]').click();
     await page.locator('#opposite').click();
@@ -53,9 +60,12 @@ try {
     await page.waitForFunction(async () => !!(await navigator.serviceWorker.getRegistration()).waiting);
     assert.ok(await page.locator('.game').isVisible(), 'No automatic reload during a level');
     assert.equal(await page.locator('#moves').innerText(), '1');
-    await page.waitForTimeout(100);
-    await page.locator('[data-screen="settings"]').click();
-    await page.locator('#update').waitFor();
+    await light.waitFor();
+    assert.match(await gear.getAttribute('aria-label'), /mise à jour disponible/);
+    await gear.tap();
+    await updateRow.waitFor();
+    assert.ok(await updateRow.locator('+ label [data-pref="sound"]').count(), 'The update row is immediately above Sons');
+    assert.equal(await page.locator('.footer #update').count(), 0);
     await Promise.all([page.waitForNavigation(), page.locator('#update').click()]);
     await page.locator('#resume').click();
     assert.equal(await page.locator('#moves').innerText(), '1');
@@ -64,11 +74,18 @@ try {
     await page.context().setOffline(true);await page.reload();await page.locator('#play').waitFor();
     await page.locator('#play').click();assert.ok(await page.locator('.game').isVisible(),'Network-first navigation still works offline');
     await page.context().setOffline(false);
+    await gear.click();
+    assert.equal(await updateRow.isVisible(), false, 'The installer disappears after an update');
+    await writeFile(join(dir,'sw.js'), (await readFile(join(dir,'sw.js'),'utf8')) + '\n// Mise à jour détectée avec les paramètres ouverts.\n');
+    await page.evaluate(async () => { const reg = await navigator.serviceWorker.getRegistration(); await reg.update(); });
+    await updateRow.waitFor();
+    await light.waitFor();
+    assert.ok(await updateRow.locator('+ label [data-pref="sound"]').count(), 'A later update appears in the already-open settings');
     const release=JSON.parse(await readFile(join(dir,'release.json'),'utf8'));
     assert.ok(!release.files.includes('./assets/index-DjHfpqcI.js'),'Compatibility bundles are not precached');
     await mkdir('test-results', { recursive: true });
-    await writeFile('test-results/update-report.json', JSON.stringify({ passed: true, noSilentReload: true, resumedMoves: 1, solved: true, staleHtmlRecovered: true, missingEntryFallback: true, offlineNavigation: true, noLegacyPrecache: true }, null, 2));
-    console.log('Mise à jour en attente, reprise exacte et résolution : OK');
+    await writeFile('test-results/update-report.json', JSON.stringify({ passed: true, gearLight: true, updateAboveSound: true, liveSettings: true, noSilentReload: true, resumedMoves: 1, solved: true, staleHtmlRecovered: true, missingEntryFallback: true, offlineNavigation: true, noLegacyPrecache: true }, null, 2));
+    console.log('Voyant, mise à jour dans les paramètres, reprise exacte et hors-ligne : OK');
 }
 finally {
     await browser.close();
