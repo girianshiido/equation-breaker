@@ -1,9 +1,10 @@
 import { escape } from '../math/format';
 import { div, one, rat, str, zero, type Rational } from '../math/rational';
 import { fenced } from '../ui/math';
+import { fitMathFormula, suspendEquality } from '../ui/math-board';
 import type { Cue } from '../ui/sound';
 import { apply, argumentCandidate, argumentDivisor, domainText, hint, isArgumentMove, lambertExponent, lambertProductArgument, solution, terminal, type Action, type Affine, type State, type Value } from './engine';
-import { affineHTML, equationHTML, initialRestriction, restrictionHTML, valueHTML } from './render';
+import { affineHTML, divisionOperand, equationHTML, initialRestriction, reductionHTML, restrictionHTML, valueHTML } from './render';
 import { countsAsMove, newSnapshot, replay, type FunctionSnapshot, type FunctionResult } from './save';
 import { functionLevels, lambertWorld, type FunctionLevel } from './levels';
 
@@ -31,8 +32,8 @@ const branchControls = (argument: Affine) => `<p class="selection-help">Quelles 
     + btn('empty', 'Aucune solution réelle');
 type LambertPart = 'factor' | 'exponent';
 
-function expression(state: State, interactive = false): string {
-    const eq = equationHTML(state, interactive);
+function expression(state: State, interactive = false, preview?: [string, string]): string {
+    const eq = preview ?? equationHTML(state, interactive);
     return eq ? `<span class="fn-formula" role="group" aria-label="Équation"><span>${eq[0]}</span><span class="fn-equal">=</span><span>${eq[1]}</span></span>` : 'S = ∅';
 }
 
@@ -131,6 +132,7 @@ export class FunctionGame {
     private frame: ResizeObserver | null = null;
     private abort: AbortController | null = null;
     private closeDrag?: () => void;
+    private reductionTimer?: number;
     private history: State[];
     private draft: FunctionSnapshot;
     private message = '';
@@ -145,13 +147,17 @@ export class FunctionGame {
 
     start() { this.options.save(this.draft); this.paint(); window.scrollTo(0,0); }
     detach() {
+        window.clearTimeout(this.reductionTimer);
+        this.reductionTimer = undefined;
         this.abort?.abort();
         this.frame?.disconnect();
         this.closeDrag?.();
     }
 
     private perform(action: Action) {
+        if (this.reductionTimer !== undefined) return;
         if (this.draft.events.length >= 200) { this.message = 'Recommence pour repartir de l’équation initiale.'; this.paint(); return; }
+        let preview: [string, string] | null = null;
         try {
             const before = this.state;
             const after = apply(before, action);
@@ -162,12 +168,15 @@ export class FunctionGame {
                 moves: this.draft.moves + Number(countsAsMove(action)) };
             this.message = explanation(before, after, action);
             this.options.tone('drop');
+            preview = reductionHTML(before, after, action);
         } catch (error) {
             this.draft = { ...this.draft, errors: this.draft.errors + 1 };
             this.message = (error as Error).message;
         }
         this.options.save(this.draft);
-        return this.paint();
+        const root = this.paint(preview ?? undefined);
+        if (preview) this.reductionTimer = window.setTimeout(() => this.paint(), 180);
+        return root;
     }
 
     private verify() {
@@ -182,7 +191,7 @@ export class FunctionGame {
         }
     }
 
-    private paint() {
+    private paint(preview?: [string, string]) {
         this.detach();
         const state = this.state;
         const { level } = this.options;
@@ -191,12 +200,12 @@ export class FunctionGame {
         const cases = state.kind === 'cases' ? `<div class="branches" aria-label="Cas réels">${state.branches.map((branch, i) =>
             `<button type="button" class="${i === state.active ? 'active' : ''}" aria-pressed="${i === state.active}" data-fn-action="case-${i}">Cas ${i+1} · ${branchHTML(branch)}${state.completed.includes(i) ? ' ✓' : ''}</button>`).join('')}</div>` : '';
         const domain = note(state);
-        const root = this.options.render(`<section class="sys-game fn-game">
+        const root = this.options.render(`<section class="sys-game fn-game" aria-busy="${!!preview}">
             <header class="sys-heading"><div><button id="fn-back" class="text-button">← ${level.seed !== undefined ? 'Laboratoire' : 'Niveaux'}</button>
             <p class="eyebrow">${heading}</p><h1>${escape(level.title)}</h1></div>
             <button type="button" id="fn-rule" class="text-button">La règle ↗</button></header>
             <div class="sys-meter"><span><b>${this.draft.moves}</b> transformations</span><span>Objectif ★★★ : ≤ ${level.budget}</span></div>
-            ${cases}<div class="sys-board fn-board"><div class="fn-line">${expression(state, true)}</div>
+            ${cases}<div class="sys-board fn-board"><div class="fn-line">${expression(state, !preview, preview)}</div>
             ${domain ? `<div class="fn-domain">${domain}</div>` : ''}
             <button type="button" id="fn-validate" class="primary sys-validate" aria-label="Valider l’équation">${tick}</button></div>
             <div class="context-panel sys-action-panel"><div class="context-actions fn-actions">${controls(state, this.lambertSelection)}</div></div>
@@ -252,19 +261,8 @@ export class FunctionGame {
         this.bindDrag(root, signal);
         const board = root.querySelector<HTMLElement>('.fn-board')!;
         const formula = board.querySelector<HTMLElement>('.fn-formula');
-        if (formula) {
-            const fit = () => {
-                if (!formula.isConnected) return;
-                formula.style.removeProperty('--fn-scale');
-                const base = parseFloat(getComputedStyle(formula).fontSize);
-                const ratio = formula.parentElement!.clientWidth / Math.max(1, formula.scrollWidth + 2);
-                formula.style.setProperty('--fn-scale', String(Math.max(14 / base, Math.min(1, ratio))));
-            };
-            this.frame = new ResizeObserver(fit);
-            this.frame.observe(board);
-            void document.fonts.ready.then(fit);
-            fit();
-        }
+        if (formula) this.frame = fitMathFormula(board, formula);
+        if (preview) root.querySelectorAll<HTMLButtonElement>('.fn-game button:not(#fn-back)').forEach(button => button.disabled = true);
         return root;
     }
 
@@ -296,7 +294,6 @@ export class FunctionGame {
             const action = button.dataset.fnGrip as Action;
             const movableTerm = button.closest('.fn-movable-term');
             const movableFactor = action.startsWith('move-lambert-');
-            const lifted = movableTerm ?? button.closest('.fn-factor-transfer');
             const fromRight = button.dataset.fnSide === 'right';
             button.onclick = event => {
                 if (!movableTerm && !movableFactor) root.querySelector<HTMLButtonElement>(`[data-fn-action="${action}"]`)?.focus();
@@ -305,56 +302,78 @@ export class FunctionGame {
             button.addEventListener('pointerdown', event => {
                 if (event.button !== 0 || !event.isPrimary) return;
                 this.closeDrag?.();
-                const line = button.closest('.fn-line')!.getBoundingClientRect();
-                const equal = root.querySelector('.fn-equal')!.getBoundingClientRect();
-                const center = equal.left + equal.width / 2;
-                const crossedEqual = (x: number) => fromRight ? x < center : x > center;
+                const line = button.closest<HTMLElement>('.fn-line')!;
+                const bounds = line.getBoundingClientRect();
+                const equal = line.querySelector<HTMLElement>('.fn-equal')!;
+                const source = (fromRight ? equal.nextElementSibling : equal.previousElementSibling)!;
+                const original = [...source.childNodes];
                 const gesture = new AbortController();
                 let ghost: HTMLElement | null = null;
-                let dragged = false;
+                let activeAction = action;
+                let restore: (() => void) | undefined;
+                let hold: number | undefined;
                 let paintedSign: string | undefined;
+                let center = 0;
+                let body = button.innerHTML;
+                let divisor: string | null = null;
+                const crossedEqual = (x: number) => fromRight ? x < center : x > center;
                 const clear = () => {
+                    window.clearTimeout(hold);
                     ghost?.remove();
-                    lifted?.classList.remove('fn-term-lifted');
+                    if (restore) { source.replaceChildren(...original); restore(); }
                     gesture.abort();
-                    if (button.hasPointerCapture(event.pointerId)) button.releasePointerCapture(event.pointerId);
+                    if (line.hasPointerCapture(event.pointerId)) line.releasePointerCapture(event.pointerId);
                     this.closeDrag = undefined;
                 };
-                this.closeDrag = clear;
-                window.addEventListener('pointermove', move => {
-                    if (move.pointerId !== event.pointerId) return;
-                    if (!dragged && Math.hypot(move.clientX-event.clientX, move.clientY-event.clientY) < 8) return;
-                    if (!ghost) {
-                        dragged = true;
-                        button.setPointerCapture(event.pointerId);
-                        lifted?.classList.add('fn-term-lifted');
-                        ghost = document.createElement('span');
-                        ghost.className = 'sys-term-ghost fn-ghost';
-                        document.body.append(ghost);
-                        this.options.tone('lift');
-                    }
-                    const crossed = crossedEqual(move.clientX);
+                const draw = (x: number, y: number) => {
+                    if (!ghost) return;
+                    const crossed = crossedEqual(x);
                     const sign = button.dataset.fnSign;
-                    const shown = crossed && movableFactor ? '÷ '
-                        : crossed && sign ? (sign === '−' ? '+' : '−') : movableTerm && sign === '+' ? '' : sign;
+                    const shown = divisor ? crossed ? '÷ ' : ''
+                        : crossed && sign ? (sign === '−' ? '+' : '−') : sign === '−' ? '−' : '';
                     if (!ghost.childNodes.length || paintedSign !== shown) {
-                        const body = crossed && movableFactor && button.textContent?.startsWith('−') ? fenced(button.innerHTML) : button.innerHTML;
-                        ghost.innerHTML = (shown ?? '') + body;
+                        ghost.innerHTML = shown + (divisor && crossed && divisor.startsWith('−') ? fenced(body) : body);
                         paintedSign = shown;
                     }
-                    ghost.classList.toggle('changed-sign', crossed && (!!sign || movableFactor));
-                    ghost.style.transform = `translate3d(${move.clientX}px,${move.clientY-30}px,0) translate(-50%,-50%)`;
+                    ghost.classList.toggle('changed-sign', crossed);
+                    ghost.style.transform = `translate3d(${x}px,${y-30}px,0) translate(-50%,-50%)`;
+                };
+                const begin = (picked: Action) => {
+                    window.clearTimeout(hold);
+                    let eq: [string, string] | null = null;
+                    try { eq = equationHTML(apply(this.state, picked)); } catch { return; }
+                    if (!eq) return;
+                    activeAction = picked;
+                    divisor = divisionOperand(this.state, picked);
+                    if (divisor) body = divisor;
+                    line.setPointerCapture(event.pointerId);
+                    source.innerHTML = eq[fromRight ? 1 : 0];
+                    restore = suspendEquality(equal);
+                    const separator = equal.getBoundingClientRect();
+                    center = separator.left + separator.width / 2;
+                    ghost = document.createElement('span');
+                    ghost.className = 'sys-term-ghost fn-ghost';
+                    document.body.append(ghost);
+                    draw(event.clientX, event.clientY);
+                    this.options.tone('lift');
+                };
+                this.closeDrag = clear;
+                if (button.hasAttribute('data-fn-factor')) hold = window.setTimeout(() => begin('divide'), 360);
+                window.addEventListener('pointermove', move => {
+                    if (move.pointerId !== event.pointerId) return;
+                    if (!ghost && Math.hypot(move.clientX-event.clientX, move.clientY-event.clientY) < 8) return;
+                    if (!ghost) begin(action);
+                    draw(move.clientX, move.clientY);
                 }, { signal: gesture.signal });
                 window.addEventListener('pointerup', up => {
                     if (up.pointerId !== event.pointerId) return;
+                    const moved = !!ghost;
                     clear();
-                    if (!dragged) return;
-                    if (crossedEqual(up.clientX) && up.clientX >= line.left && up.clientX <= line.right && up.clientY >= line.top && up.clientY <= line.bottom)
-                        this.perform(action);
+                    if (moved && crossedEqual(up.clientX) && up.clientX >= bounds.left && up.clientX <= bounds.right && up.clientY >= bounds.top && up.clientY <= bounds.bottom)
+                        this.perform(activeAction);
                 }, { signal: gesture.signal });
-                window.addEventListener('pointercancel', clear, { signal: gesture.signal });
-                window.addEventListener('resize', clear, { signal: gesture.signal });
-                window.addEventListener('equation-multitouch', clear, { signal: gesture.signal });
+                for (const type of ['pointercancel', 'resize', 'equation-multitouch', 'blur'])
+                    window.addEventListener(type, clear, { signal: gesture.signal });
                 window.addEventListener('keydown', e => { if (e.key === 'Escape') clear(); }, { signal: gesture.signal });
             }, { signal });
         });

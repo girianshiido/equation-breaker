@@ -7,7 +7,7 @@
 
 ## Contenu disponible
 
-72 niveaux d’équations fixes, 12 par monde, avec découverte, autonomie et transfert ; générateur reproductible pour chaque monde ; campagne progressive ; entraînement ciblé ; séries arcade de cinq équations avec chrono facultatif. Aucune contrainte de temps en campagne. La campagne se poursuit avec **21 équations exponentielles et logarithmiques**, **21 systèmes 2 × 2**, **21 systèmes 3 × 3**, **12 systèmes du second degré en x et y** et **21 équations avec Lambert W**. La campagne compte **11 mondes, 168 niveaux fixes et 504 étoiles**. Chaque niveau exige la réussite de tous les précédents, y compris entre mondes.
+72 niveaux d’équations fixes, 12 par monde, avec découverte, autonomie et transfert ; générateur reproductible pour chaque monde ; campagne progressive ; entraînement ciblé ; séries arcade de cinq équations avec chrono facultatif. Aucune contrainte de temps en campagne. Après Produit nul viennent **21 systèmes 2 × 2**, le second degré réel, **21 équations exponentielles et logarithmiques**, **21 équations du second degré complexe**, **21 systèmes 3 × 3**, **12 systèmes du second degré en x et y** et **21 équations avec Lambert W**. La campagne compte **12 mondes, 189 niveaux fixes et 567 étoiles**. Chaque niveau exige la réussite de tous les précédents, y compris entre mondes.
 
 | Monde | Compétences et cas couverts |
 | --- | --- |
@@ -16,9 +16,10 @@
 | Explosion | Distributivité, signes devant les groupes, plusieurs parenthèses, réduction |
 | Fractions | Coefficients rationnels exacts, dénominateurs constants, groupes fractionnés |
 | Produit nul | Facteur commun choisi, carrés préparés et différence de carrés, produit nul et union sans doublon |
+| Systèmes 2 × 2 | Substitution, combinaison, libre choix, fractions et termes dans les deux membres |
 | Second degré | Complétion du carré avec compensation, identités choisies, racines rationnelles ou irrationnelles manipulables |
 | Exponentielles et logarithmes | Fonctions réciproques, transpositions et vérification du domaine |
-| Systèmes 2 × 2 | Substitution, combinaison, libre choix, fractions et termes dans les deux membres |
+| Second degré complexe | Complétion du carré, coefficients complexes et racines exactes |
 | Systèmes 3 × 3 | 21 niveaux, substitutions multiples et éliminations successives |
 | Intersections | 12 systèmes du second degré en x et y, entièrement algébriques |
 | Lambert W | Décomposition du produit, branches réelles et solutions exactes |
@@ -72,7 +73,7 @@ Un carré nul ne crée qu’un cas : `(x−2)² = 0 ⇔ x−2 = 0`. Les facteurs
 
 ### Mode Systèmes
 
-Les systèmes linéaires occupent les mondes 8 et 9 de la carte commune. Les 21 systèmes 2 × 2 s’ouvrent après le monde des exponentielles et logarithmes, puis donnent accès aux 21 systèmes 3 × 3. Le lien historique `#systems` respecte ces mêmes prérequis. Les anciennes étoiles sont conservées, même si un niveau ajouté doit être terminé avant de pouvoir poursuivre. Le bouton Continuer et les compteurs couvrent toute la campagne.
+Les 21 systèmes 2 × 2 forment le monde 6, entre Produit nul et le second degré réel. Les 21 systèmes 3 × 3 forment le monde 10 et s’ouvrent après le second degré complexe. Le lien historique `#systems` respecte ces mêmes prérequis. Les anciennes étoiles sont conservées, même si un niveau ajouté doit être terminé avant de pouvoir poursuivre. Le bouton Continuer et les compteurs couvrent toute la campagne.
 
 - **Méthode imposée pendant l’apprentissage** : les chapitres Substitution masquent les points de lignes, la molette et l’addition de lignes. On isole les inconnues par les gestes usuels (déplacements, prises de coefficients, × (−1), opérations numériques aux deux membres), puis on substitue. Les chapitres Combinaison gardent points, molette et addition, mais ne proposent aucune substitution. Les niveaux Choix de méthode et Fractions et deux membres autorisent les deux approches. Ces règles valent aussi pour le monde 3 × 3 et les indices ; les historiques plus anciens restent rejouables.
 - **Toucher le point d’une ligne** affiche une petite roue dentée directement dans le cadre. Tourner la roue modifie immédiatement les deux membres de cette ligne, tels qu’ils sont écrits ; relâcher valide une opération. Échap annule l’aperçu. Le sélecteur discret **× / ÷** conserve le choix. Les opérandes sont des entiers : **0 et 1 sont exclus**, les négatifs sont autorisés. Pour × 1/2 ou × (−1/2), choisir ÷ 2 ou ÷ (−2). Le champ à côté de la roue permet aussi une saisie au clavier, validée par Entrée.
@@ -86,7 +87,7 @@ Les systèmes linéaires occupent les mondes 8 et 9 de la carte commune. Les 21 
 
 Les couples solutions sont variés : (2 ; 3) est réservé au premier niveau. Valeurs négatives, nulles et fractions réduites apparaissent ensuite. Trois niveaux 2 × 2 conservent volontairement des termes des deux côtés, par exemple **x/3 + 2 = y/4 − 1/3**. Une révision du contenu ne réinterprète pas les parties en cours : leur équation de départ et leur historique restent ceux de la version commencée ; les étoiles restent acquises. Rejouer utilise la nouvelle équation.
 
-### Systèmes du second degré — monde 10
+### Systèmes du second degré — monde 11
 
 Le premier niveau cherche les intersections du cercle **x² + y² = 5** et de la droite **y − x = −1**. Le joueur isole une inconnue, la substitue, développe et fusionne, puis résout l’équation obtenue avec les mêmes outils manuels que dans les mondes précédents. Chaque valeur ouvre le calcul de l’autre coordonnée ; les couples sont réunis et vérifiés exactement dans les deux équations d’origine.
 
@@ -96,13 +97,17 @@ Le monde se débloque après tous les niveaux 3 × 3. Les manipulations et les r
 
 ### Exponentielles, logarithmes et Lambert W
 
-Le monde 7 commence par `2e^x = 3`. On peut appliquer directement ln aux deux membres et utiliser la loi du produit, ou diviser d’abord par 2. Les 21 niveaux font isoler des fonctions et des arguments affines, puis vérifier le domaine. Les résultats restent exacts et certains problèmes aboutissent à l’ensemble vide.
+Le monde 8 commence par `2e^x = 3`. On peut appliquer directement ln aux deux membres et utiliser la loi du produit, ou diviser d’abord par 2. Les 21 niveaux font isoler des fonctions et des arguments affines, puis vérifier le domaine. Les résultats restent exacts et certains problèmes aboutissent à l’ensemble vide.
 
-Dans les 21 niveaux du monde 11, on fait apparaître la même expression dans le facteur et l’exposant. Le joueur déplace les facteurs constants, sélectionne les branches réelles admissibles puis isole x dans chaque cas. Si le membre de droite est strictement compris entre −1/e et 0, la restriction affichée peut écarter une branche. En −1/e, les deux branches donnent une même valeur. Les comparaisons au minimum sont certifiées par des bornes rationnelles. Les solutions restent symboliques en W. [Référence NIST](https://dlmf.nist.gov/4.13)
+Dans les 21 niveaux du monde 12, on fait apparaître la même expression dans le facteur et l’exposant. Le joueur déplace les facteurs constants, sélectionne les branches réelles admissibles puis isole x dans chaque cas. Si le membre de droite est strictement compris entre −1/e et 0, la restriction affichée peut écarter une branche. En −1/e, les deux branches donnent une même valeur. Les comparaisons au minimum sont certifiées par des bornes rationnelles. Les solutions restent symboliques en W. [Référence NIST](https://dlmf.nist.gov/4.13)
+
+### Second degré complexe — monde 9
+
+Le joueur complète le carré après avoir divisé par le coefficient de z². Il peut aussi sélectionner la constante dans `z² + 9 = 0` et la réécrire en `−(3i)²`, puis factoriser par différence de deux carrés. Les deux cas se valident successivement. Un carré nul donne un seul cas. Les derniers niveaux utilisent des coefficients complexes et conservent les fractions et les racines exactes.
 
 ### Laboratoire : des expériences inédites
 
-La campagne permet de rejouer librement les niveaux déjà débloqués. Le laboratoire sert à créer **de nouvelles équations et de nouveaux systèmes**, avec onze cartes correspondant aux onze mondes. Chaque carte respecte le déblocage de son monde en campagne.
+La campagne permet de rejouer librement les niveaux déjà débloqués. Le laboratoire sert à créer **de nouvelles équations et de nouveaux systèmes**, avec douze cartes correspondant aux douze mondes. Chaque carte respecte le déblocage de son monde en campagne.
 
 Les systèmes 2 × 2 et 3 × 3 varient les coefficients, les signes et les constantes rationnelles, y compris les cas sans solution ou avec une infinité de solutions. La méthode y est libre. Les intersections du second degré varient par translations, changements d’échelle et symétries : elles conservent des solutions exactes, avec zéro, un, deux ou quatre couples. La résolution utilise les gestes ordinaires et les mêmes identités manuelles.
 
@@ -149,7 +154,7 @@ BASE_PATH=/equation-breaker/ pnpm build
 - `src/systems/` : moteur linéaire exact, expressions écrites conservant groupes et occurrences, 42 niveaux en deux mondes, gestes de termes et de ligne, molette, substitution multiple et sauvegardes.
 - `src/curves/` : 12 systèmes quadratiques, substitutions littérales, réduction à une inconnue et vérification exacte des couples.
 - `src/functions/` : transformations exactes dans les deux mondes de fonctions, domaines, branches réelles et reprise.
-- `src/levels/progression.ts` : ordre commun des 168 niveaux, prérequis, étoiles et reprise.
+- `src/levels/progression.ts` : ordre commun des 189 niveaux, prérequis, étoiles et reprise.
 - `src/gameplay/` : états, branches, validation, scores, indices, succès et sérialisation des événements.
 - `src/app/persistence.ts` : schéma versionné, validation, bornage, reprise par rejeu des événements ; sérialisation des opérandes exacts sans `bigint` brut.
 - `src/ui/` et `src/main.ts` : présentation, navigation interne sans dépendance aux réécritures du serveur, événements, audio facultatif.
@@ -222,4 +227,4 @@ Le script de vérification publique compare les SHA-256 de chaque fichier servi 
 - Les essais mobiles utilisent les dimensions tactiles et le ralentissement CPU d’un navigateur de bureau. Ils ne remplacent pas une séance sur des appareils Android modestes et iOS réels.
 - Les identifiants de sélection sont des chemins dans l’AST. Une transformation efface la sélection et verrouille brièvement les entrées pour éviter les références périmées et les doubles applications.
 - Les identités proposées portent sur les expressions réelles de degré au plus 2, avec coefficients rationnels au départ. Les champs de racines sont bornés à 16 composantes pour préserver la réactivité. Les anciennes actions de factorisation globale et de discriminant restent lisibles uniquement pour rejouer les sauvegardes précédentes.
-- Les 168 niveaux constituent une campagne commune complète et finie ; davantage de séquences écrites, une révision espacée adaptative, le défi quotidien et un mode enseignant sont des évolutions distinctes, non annoncées comme présentes.
+- Les 189 niveaux constituent une campagne commune complète et finie ; davantage de séquences écrites, une révision espacée adaptative, le défi quotidien et un mode enseignant sont des évolutions distinctes, non annoncées comme présentes.

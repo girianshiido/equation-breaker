@@ -21,7 +21,8 @@
     "qa:curves": "node scripts/curves-qa.mjs",
     "qa:curve-gestures": "node scripts/curves-gestures-qa.mjs",
     "qa:laboratory": "node scripts/laboratory-qa.mjs",
-    "qa:functions": "node scripts/functions-qa.mjs"
+    "qa:functions": "node scripts/functions-qa.mjs",
+    "qa:complex": "node scripts/complex-qa.mjs"
   },
   "devDependencies": {
     "typescript": "~5.9.3",

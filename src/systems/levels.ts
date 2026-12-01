@@ -1,7 +1,7 @@
 import { makeRows, type Row } from './engine';
 import { readRational, sub } from '../math/rational';
 export interface SystemLevel { seed?:number; id:string; title:string; method:'substitution'|'combination'|'choice'; chapter:string; world:2|3; revision:number; rows:Row[]; budget:number; tip:string }
-export const systemCampaignWorlds = { 2: 7, 3: 8 } as const;
+export const systemCampaignWorlds = { 2: 5, 3: 9 } as const;
 const definitions: [string,SystemLevel['method'],number[][],number,string][] = [
  ['Une valeur à transmettre','substitution',[[1,0,2],[1,1,5]],3,'Sélectionne x dans la première ligne, puis touche « Substituer x ».'],
  ['Le relais de y','substitution',[[0,1,3],[2,1,11]],5,'Une variable isolée peut remplacer toutes ses occurrences dans les autres équations.'],
@@ -48,7 +48,7 @@ function sides(left:string[],leftConstant:string,right:string[],rightConstant:st
 systemLevels.push(
  {id:'s28',title:'De part et d’autre',method:'choice',world:2,revision:1,chapter:'Fractions et deux membres',budget:24,tip:'Les constantes et les inconnues peuvent se trouver des deux côtés. Déplace les termes pour préparer une substitution.',rows:[sides(['1/3','0'],'2',['0','1/4'],'-1/3'),...makeRows([[1,1,0]])]},
  {id:'s29',title:'Des dénominateurs à dompter',method:'choice',world:2,revision:1,chapter:'Fractions et deux membres',budget:30,tip:'La molette peut éliminer un dénominateur en multipliant toute une ligne.',rows:[sides(['1/2','0'],'-1',['0','1/3'],'-1'),sides(['0','1/2'],'1/4',['1','0'],'3/4')]},
- {id:'s30',title:'Le passage aux trois inconnues',method:'choice',world:2,revision:1,chapter:'Fractions et deux membres',budget:32,tip:'Choisis ta méthode : les deux membres contiennent des fractions et des constantes.',rows:[sides(['1/3','0'],'1/2',['0','1/2'],'1/3'),sides(['0','1/4'],'-1/6',['1/2','0'],'-1/6')]}
+ {id:'s30',title:'Des fractions dans les deux membres',method:'choice',world:2,revision:1,chapter:'Fractions et deux membres',budget:32,tip:'Choisis ta méthode : les deux membres contiennent des fractions et des constantes.',rows:[sides(['1/3','0'],'1/2',['0','1/2'],'1/3'),sides(['0','1/4'],'-1/6',['1/2','0'],'-1/6')]}
 );
 const extraThree:[string,SystemLevel['method'],number[][],string][]=[
  ['Le relais négatif','substitution',[[0,1,0,-2],[1,1,0,1],[1,0,1,-1]],'Une valeur négative se remplace avec son signe.'],

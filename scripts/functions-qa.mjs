@@ -16,7 +16,10 @@ const result = () => page.locator('.sys-solution');
 const map = () => page.locator('#fn-map').click();
 const cdp = await context.newCDPSession(page);
 const members = () => page.locator('.fn-line .fn-formula > span');
-const equation = async () => (await members().allTextContents()).map(text => text.trim()).join('');
+const equation = async () => {
+    await page.locator('.fn-game[aria-busy=false]').waitFor();
+    return (await members().allTextContents()).map(text => text.trim()).join('');
+};
 async function drag(action, toRight, flippedSign) {
     const grip = page.locator(`[data-fn-grip="${action}"]`);
     await grip.scrollIntoViewIfNeeded();
@@ -26,24 +29,26 @@ async function drag(action, toRight, flippedSign) {
     await cdp.send('Input.dispatchTouchEvent', { type:'touchStart', touchPoints:[{x,y}] });
     for (let i=1;i<=5;i++)
         await cdp.send('Input.dispatchTouchEvent', { type:'touchMove', touchPoints:[{x:x+(dx-x)*i/5,y}] });
+    assert.equal(await page.locator('.fn-equal-suspended').textContent(),'⋯');
     if (flippedSign) assert.equal((await page.locator('.fn-ghost.changed-sign').textContent())[0],flippedSign);
     await cdp.send('Input.dispatchTouchEvent', { type:'touchEnd', touchPoints:[] });
 }
 
 try {
-    await page.goto(url + '#world-11');
-    await page.getByText('11 mondes.', { exact: false }).first().waitFor();
+    await page.goto(url + '#world-12');
+    await page.getByText('12 mondes.', { exact: false }).first().waitFor();
     assert.equal(await page.locator('[data-function-level]').count(), 0);
     await page.evaluate(() => {
         const record = { stars: 1, moves: 3, time: 0, methods: [], errors: 0, hints: 0 };
-        const results = {}, systems = {}, curves = {};
+        const results = {}, systems = {}, curves = {}, complex = {};
         for (let w = 1; w <= 6; w++) for (let n = 1; n <= 12; n++) results[`w${w}-${n}`] = record;
         for (let n = 1; n <= 42; n++) systems[`s${n}`] = record;
         for (let n = 1; n <= 12; n++) curves[`c${n}`] = record;
-        localStorage.setItem('equation-breaker-v1', JSON.stringify({ version: 1, results, systems: { results: systems }, curves: { results: curves } }));
+        for (let n = 1; n <= 21; n++) complex[`cx${n}`] = record;
+        localStorage.setItem('equation-breaker-v1', JSON.stringify({ version: 1, results, systems: { results: systems }, curves: { results: curves }, complex: { results: complex } }));
     });
     await page.reload();
-    await page.goto(url + '#world-7');
+    await page.goto(url + '#world-8');
     await open('w10-1');
     await click('ln');
     assert.match(await formula().innerText(), /ln/);
@@ -87,7 +92,18 @@ try {
     await page.reload();
     await page.locator('#fn-resume').click();
     assert.equal(await equation(), '2x=5');
-    await click('divide');
+    const coefficientTerm=page.locator('[data-fn-factor]');
+    await coefficientTerm.scrollIntoViewIfNeeded();
+    const termBox=await coefficientTerm.boundingBox(), rightBox=await members().last().boundingBox();
+    const at={x:termBox.x+termBox.width/4,y:termBox.y+termBox.height/2};
+    await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[at]});
+    await page.locator('.fn-equal-suspended').waitFor();
+    assert.equal(await members().first().textContent(),'x');
+    assert.equal(await members().last().textContent(),'5');
+    assert.equal(await page.locator('.fn-ghost').textContent(),'2');
+    await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:rightBox.x+rightBox.width/2,y:at.y}]});
+    await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+    assert.deepEqual(await page.locator('.fn-game[aria-busy=true] .fn-line .fraction > span').allTextContents(),['5','2']);
     await check();
     assert.match((await result().innerText()).replace(/\s/g, ''), /52/);
 
@@ -110,7 +126,7 @@ try {
     }
     console.log('Transpositions dans les deux sens, reprise et choix de rejeter vérifiés.');
 
-    await page.goto(url+'#world-11');
+    await page.goto(url+'#world-12');
     await open('w11-1');
     assert.equal(await equation(), 'xex=1');
     assert.equal(await page.locator('[data-fn-action="normalize"]').count(),0);
@@ -234,15 +250,15 @@ try {
     await check();
     assert.match(await result().innerText(),/W/);
     await page.locator('#fn-next').click();
-    assert.equal(await page.locator('.world-card').count(),11);
+    assert.equal(await page.locator('.world-card').count(),12);
     console.log('Branches réelles, racine double comptée une fois, ensemble vide et fin de campagne validés.');
 
     await page.goto(url+'#laboratory');
-    await page.locator('[data-train="6"]').click();
+    await page.locator('[data-train="7"]').click();
     assert.match(await page.locator('.fn-game .eyebrow').innerText(),/LABORATOIRE/);
     assert.match(await page.evaluate(()=>JSON.parse(localStorage.getItem('equation-breaker-v1')).functions.active.level),/^fn2-9-/);
     await page.locator('#fn-back').click();
-    await page.locator('[data-train="10"]').click();
+    await page.locator('[data-train="11"]').click();
     assert.match(await page.locator('.fn-game .eyebrow').innerText(),/LABORATOIRE/);
     await page.reload();
     await page.locator('#lab-resume-function').click();

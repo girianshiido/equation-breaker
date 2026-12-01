@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'vite';
 import { chromium } from 'playwright';
+import { classicWorld, twoByTwoIds } from './qa-campaign-fixture.mjs';
 const server = await createServer({ server: { middlewareMode: true }, appType: 'custom' });
 const { plans } = await server.ssrLoadModule('/scripts/qa-plan.ts');
 await server.close();
@@ -25,7 +26,7 @@ async function nav(screen) { const button = page.locator(`[data-screen="${screen
     await page.locator('#leave').click();
     return;
 } await page.locator('.brand').click(); await page.locator(`[data-screen="${screen}"]:visible`).first().click(); }
-async function openLevel(plan) { await nav('worlds'); await page.locator(`[data-world="${plan.world}"]`).click(); await page.locator(`[data-level="${plan.id}"]`).click(); }
+async function openLevel(plan) { await nav('worlds'); await page.locator(`[data-world="${classicWorld(plan.world)}"]`).click(); await page.locator(`[data-level="${plan.id}"]`).click(); }
 async function select(id) { const nodes = page.locator(`[data-node="${id}"]`); if (await nodes.count())
     await nodes.click();
 else
@@ -92,8 +93,8 @@ try {
     await page.reload();
     assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('equation-breaker-v1')).results['w1-1'].stars), 3);
     // Seed only progression for comprehensive later-world UI coverage.
-    await page.evaluate(ids => { const s = JSON.parse(localStorage.getItem('equation-breaker-v1')); for (const id of ids)
-        s.results[id] = { stars: 1, moves: 0, time: 0, methods: [] }; s.prefs.motion = false; s.prefs.explainSteps = true; s.active = null; localStorage.setItem('equation-breaker-v1', JSON.stringify(s)); }, plans.map(p => p.id));
+    await page.evaluate(({ids,systemIds}) => { const s = JSON.parse(localStorage.getItem('equation-breaker-v1')); for (const id of systemIds) s.systems.results[id] = { stars: 1, moves: 1 }; for (const id of ids)
+        s.results[id] = { stars: 1, moves: 0, time: 0, methods: [] }; s.prefs.motion = false; s.prefs.explainSteps = true; s.active = null; localStorage.setItem('equation-breaker-v1', JSON.stringify(s)); }, {ids:plans.map(p => p.id),systemIds:twoByTwoIds});
     await page.reload();
     // Each fixed level is completed by operating real UI, without an injected solver in the app.
     for (const plan of (process.env.QA_QUICK ? [] : plans)) {
@@ -107,7 +108,7 @@ try {
         if (['w3-2', 'w4-4', 'w5-1', 'w6-5'].includes(plan.id))
             await page.screenshot({ path: `test-results/result-${plan.id}.png`, fullPage: true });
     }
-    await nav('worlds');await page.locator('[data-world="5"]').click();
+    await nav('worlds');await page.locator('[data-world="6"]').click();
     const exponents=await page.locator('.level-formula sup').evaluateAll(nodes=>nodes.map(sup=>{const box=sup.getBoundingClientRect();const range=document.createRange();range.selectNodeContents(sup.previousSibling);const base=range.getBoundingClientRect();return {top:box.top,bottom:box.bottom,base:base.bottom,size:parseFloat(getComputedStyle(sup).fontSize),font:parseFloat(getComputedStyle(sup.parentElement).fontSize)};}));
     assert.ok(exponents.length>=10);assert.ok(exponents.every(s=>s.bottom<s.base&&s.size<s.font*.75));
     assert.equal(await page.locator('.level-formula').first().evaluate(e=>getComputedStyle(e).display),'block');

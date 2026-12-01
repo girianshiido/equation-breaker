@@ -1,17 +1,19 @@
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
+import { classicWorld, twoByTwoIds } from './qa-campaign-fixture.mjs';
 const browser = await chromium.launch({ headless: true, executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' });
 const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });
 const page = await context.newPage(), errors = [], report = [];
 page.on('pageerror', e => errors.push(e.message));
-await context.addInitScript(() => {
+await context.addInitScript(systemIds => {
     if (localStorage.getItem('gesture-fixture')) return;
     const results = {};
     for (let w = 1; w <= 6; w++) for (let n = 1; n <= 12; n++) results[`w${w}-${n}`] = { stars: 1, moves: 20, time: 50000, methods: [] };
-    localStorage.setItem('equation-breaker-v1', JSON.stringify({ version: 1, results, prefs: { motion: true, explainSteps:true }, active: null }));
+    const systems = { results: Object.fromEntries(systemIds.map(id => [id, {stars:1,moves:1}])) };
+    localStorage.setItem('equation-breaker-v1', JSON.stringify({ version: 1, results, systems, prefs: { motion: true, explainSteps:true }, active: null }));
     localStorage.setItem('gesture-fixture', '1');
-});
+}, twoByTwoIds);
 const url = process.env.QA_URL || 'http://127.0.0.1:5194/';
 const text = async selector => (await page.locator(selector).innerText()).replace(/\s+/g, ' ').trim();
 const center = async selector => { const b = await page.locator(selector).boundingBox(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
@@ -19,8 +21,9 @@ const done = async () => { await page.waitForFunction(() => document.querySelect
 async function open(id) {
     if (await page.locator('#pause').count()) { await page.locator('#pause').click(); await page.locator('#leave').click(); }
     else await page.locator('[data-screen="worlds"]:visible').first().click();
-    await page.locator(`[data-world="${Number(id[1]) - 1}"]`).click(); await page.locator(`[data-level="${id}"]`).click();
+    await page.locator(`[data-world="${classicWorld(Number(id[1]) - 1)}"]`).click(); await page.locator(`[data-level="${id}"]`).click();
 }
+async function reloadGame() { await page.reload(); await page.locator('.brand').click(); await page.locator('#resume').click(); }
 async function begin(selector, hold = false) {
     const from = await center(selector); await page.mouse.move(from.x, from.y); await page.mouse.down();
     if (hold) await page.waitForTimeout(470); else await page.mouse.move(from.x + 13, from.y, { steps: 3 });
@@ -49,7 +52,7 @@ try {
     await begin('[data-node="l.0"]', true); await cross(); await page.screenshot({ path: 'test-results/gesture-factor-transit.png' }); await page.mouse.up();
     assert.equal(await text('.right-plate .fraction'), '11 2'); await done(); assert.equal(await text('.left-plate .fraction'), '3 2');
     check('Long press divides every source term before touching the destination');
-    await page.reload(); await page.locator('#resume').click(); assert.equal(await text('.left-plate .fraction'), '3 2'); await page.locator('#history').click(); assert.match(await text('.history-list'), /Diviser les deux membres par 2/); await page.locator('#close-dialog').click();
+    await reloadGame(); assert.equal(await text('.left-plate .fraction'), '3 2'); await page.locator('#history').click(); assert.match(await text('.history-list'), /Diviser les deux membres par 2/); await page.locator('#close-dialog').click();
     check('Gesture history and exact session recovery');
     await open('w1-8'); await begin('[data-node="l.0"] [data-grip="denominator"]', true); assert.match(await text('.left-plate .blocks'), /x.*8/); assert.equal(await text('.right-plate .blocks'), '5');
     await cross(); await page.mouse.up(); assert.equal(await text('.right-plate .blocks'), '4 × 5'); await done(); assert.equal(await text('.right-plate .blocks'), '20');
@@ -59,7 +62,7 @@ try {
     await page.screenshot({path:'test-results/rational-coefficient-transit.png'});
     await cross(); await page.mouse.up(); assert.equal(await text('.right-plate .blocks'), '2 3 4'); await done();
     assert.equal(await text('.right-plate .blocks'), '8 3'); assert.equal(await text('#moves'), '1');
-    await page.reload(); await page.locator('#resume').click(); assert.equal(await text('.right-plate .blocks'), '8 3');
+    await reloadGame(); assert.equal(await text('.right-plate .blocks'), '8 3');
     await page.locator('#undo').click(); await begin('[data-node="l.0"] i', true); await page.keyboard.press('Escape'); await page.mouse.up(); assert.equal(await text('.right-plate .blocks'), '2');
     await page.locator('[data-node="l.0"]').click(); await page.locator('[data-pick="rational-coefficient"]').focus(); await page.keyboard.press('Enter');
     assert.match(await text('#coefficient'), /3\/4/); await page.locator('#coefficient').click(); await page.locator('#apply').click(); await done(); assert.equal(await text('.right-plate .blocks'), '8 3');
@@ -82,7 +85,7 @@ try {
     await open('w3-1'); await page.locator('[data-node="l"]').click(); assert.ok(await page.locator('#expand').count()); assert.ok(await page.locator('[data-pick="coefficient"]').count());
     await begin('[data-node="l"] [data-grip="coefficient"]', true); assert.equal(await text('.drag-token'), '2'); assert.equal((await text('.left-plate .blocks')).replaceAll(' ', ''), 'x+3'); assert.equal(await text('.right-plate .blocks'), '14');
     await page.screenshot({path:'test-results/gesture-group-transit.png'});await cross(); await page.mouse.up(); assert.equal(await text('.right-plate .fraction'), '14 2'); await done(); assert.equal(await text('.right-plate .blocks'), '7');
-    await page.reload(); await page.locator('#resume').click(); assert.equal((await text('.left-plate .blocks')).replaceAll(' ', ''), 'x+3'); assert.equal(await text('#moves'), '1');
+    await reloadGame(); assert.equal((await text('.left-plate .blocks')).replaceAll(' ', ''), 'x+3'); assert.equal(await text('#moves'), '1');
     check('Hold outer parenthesis coefficient: no expansion, unilateral preview, deposit and persistence');
     await page.locator('#undo').click();await page.locator('[data-node="l"]').click();await page.locator('[data-pick="coefficient"]').click();await page.locator('#coefficient').click();await page.locator('#apply').click();await done();assert.equal(await text('.right-plate .blocks'),'7');
     check('Parenthesis coefficient also works without dragging');
@@ -95,7 +98,7 @@ try {
     await page.locator('#undo').click(); await page.locator('[data-node="l"]').click(); await page.locator('#expand').click(); await done(); assert.ok(await page.locator('.left-plate .blocks .block').count()>1);
     check('Grouped fractions retain keyboard denominator and expansion alternatives');
     await open('w3-5');await page.locator('#negate').click();await done();assert.equal((await text('.left-plate .blocks')).replaceAll(' ',''),'x+2');assert.equal(await text('.right-plate .blocks'),'−4');assert.equal(await text('#moves'),'1');
-    await page.reload();await page.locator('#resume').click();assert.equal((await text('.left-plate .blocks')).replaceAll(' ',''),'x+2');await begin('[data-node="l.1"]');await cross();await page.mouse.up();await done();await page.locator('#validate').click();assert.equal(await page.locator('.result-solution').getAttribute('aria-label'),'S = { −6 }');
+    await reloadGame();assert.equal((await text('.left-plate .blocks')).replaceAll(' ',''),'x+2');await begin('[data-node="l.1"]');await cross();await page.mouse.up();await done();await page.locator('#validate').click();assert.equal(await page.locator('.result-solution').getAttribute('aria-label'),'S = { −6 }');
     check('Multiplying a negative group by −1 cancels signs, persists and permits full resolution');
     await page.setViewportSize({width:320,height:568});await open('w3-2');
     const fontSize=()=>page.locator('.left-plate .block').first().evaluate(e=>parseFloat(getComputedStyle(e).fontSize));const beforeFit=await fontSize();assert.ok(beforeFit>=16&&beforeFit<27);
@@ -123,7 +126,7 @@ try {
     await open('w5-1'); await page.locator('#split').click(); await done();
     await begin('[data-node="l.1"]'); await cross(); await page.mouse.up(); await done(); await page.locator('#validate').click();
     assert.ok(await page.locator('[data-branch="1"].active').count()); assert.match(await text('[data-branch="0"]'), /✓/); assert.equal(await page.locator('.block.selected').count(),0);
-    await page.reload(); await page.locator('#resume').click(); assert.ok(await page.locator('[data-branch="1"].active').count());
+    await reloadGame(); assert.ok(await page.locator('[data-branch="1"].active').count());
     await page.screenshot({path:'test-results/product-auto-second-door.png'});
     await begin('[data-node="l.1"]'); await cross(); await page.mouse.up(); await done(); await page.locator('#validate').click();
     assert.equal(await page.locator('.result-solution').getAttribute('aria-label'), 'S = { −3 ; 2 }');

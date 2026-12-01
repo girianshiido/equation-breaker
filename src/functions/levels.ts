@@ -2,8 +2,8 @@ import { add, mul, rat, type Rational } from '../math/rational';
 import { rng } from '../levels/generator';
 import { affine, exponential, type Affine, type Atom, type FunctionName, type Initial, type Region } from './engine';
 
-export const exponentialWorld = 6;
-export const lambertWorld = 10;
+export const exponentialWorld = 7;
+export const lambertWorld = 11;
 export type FunctionWorld = typeof exponentialWorld | typeof lambertWorld;
 export const isFunctionWorld = (world: number): world is FunctionWorld => world === exponentialWorld || world === lambertWorld;
 export type FunctionLevel = { id: string; world: FunctionWorld; index: number; title: string; equation: Initial; budget: number; seed?: number };

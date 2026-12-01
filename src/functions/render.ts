@@ -1,7 +1,7 @@
 import { equal, neg, one, rat, str, zero, type Rational } from '../math/rational';
 import { c } from '../math/ast';
 import { math, fenced } from '../ui/math';
-import { lambertExponent, lambertSubstitution, type Affine, type ArgumentMove, type Exponential, type FunctionName, type Region, type State, type Value } from './engine';
+import { argumentDivisor, exponential, isArgumentMove, lambertExponent, lambertSubstitution, type Action, type Affine, type ArgumentMove, type Exponential, type FunctionName, type Region, type State, type Value } from './engine';
 const qmath = (q: Rational) => math(c(q));
 const abs = (q: Rational) => q.n < 0n ? neg(q) : q;
 const frac = (top: string, bottom: string) => `<span class="fraction"><span>${top}</span><span>${bottom}</span></span>`;
@@ -46,10 +46,11 @@ const grip = (action: Grip, html: string, interactive: boolean, sign = '') => in
     ? `<button type="button" class="fn-grip" data-fn-grip="${action}" data-fn-sign="${sign}" title="${action === 'divide' || action.startsWith('move-lambert-') ? 'Diviser les deux membres' : 'Déplacer le terme'}">${html}</button>`
     : html;
 
-function argumentMember(f: Affine, side: 'left' | 'right'): string {
+function argumentMember(f: Affine, side: 'left' | 'right', factorAvailable: boolean): string {
     const term = (action: ArgumentMove, q: Rational, body: string, label: string, leading: boolean) => {
         const negative = q.n < 0n;
-        const button = `<button type="button" class="fn-grip" data-fn-grip="${action}" data-fn-side="${side}"
+        const hold = factorAvailable && action.endsWith('-x') ? ' data-fn-factor title="Appui prolongé pour saisir le coefficient"' : '';
+        const button = `<button type="button" class="fn-grip" data-fn-grip="${action}" data-fn-side="${side}"${hold}
             data-fn-sign="${negative ? '−' : '+'}" aria-label="Déplacer ${label}">${body}</button>`;
         return `<span class="fn-movable-term">${leading ? (negative ? '−' : '') + button : signed(q, button)}</span>`;
     };
@@ -79,19 +80,67 @@ export function equationHTML(state: State, interactive = false): [string, string
     }
     if (state.kind === 'pair') return [functionHTML(state.fn, state.left), functionHTML(state.fn, state.right)];
     if (state.kind === 'arguments') return interactive
-        ? [argumentMember(state.left, 'left'), argumentMember(state.right, 'right')]
+        ? [argumentMember(state.left, 'left', zero(state.right.a) && !!argumentDivisor(state)),
+            argumentMember(state.right, 'right', zero(state.left.a) && !!argumentDivisor(state))]
         : [affineHTML(state.left), affineHTML(state.right)];
     if (state.kind === 'linear') return [isolatedLeft(state.left, interactive), valueHTML(state.right)];
     if (state.kind === 'log-difference') return [affineHTML(state.left) + signed(rat(1), grip('move-log', ln(qmath(state.factor)), interactive, '+')), ln(qmath(state.right))];
     if (state.kind === 'lambert-exponent' || state.kind === 'lambert-factors') {
-        const scalar = one(state.factor) ? '' : `<span class="fn-factor-transfer">${grip('move-lambert-scalar', qmath(state.factor),
-            interactive && state.kind === 'lambert-factors')}${multiplication}</span>`;
+        const scalar = one(state.factor) ? '' : grip('move-lambert-scalar', qmath(state.factor),
+            interactive && state.kind === 'lambert-factors') + multiplication;
         const exponent = state.kind === 'lambert-exponent' ? state.exponent : state.u;
         const extra = state.kind === 'lambert-factors' && !zero(state.shift)
-            ? `<span class="fn-factor-transfer">${multiplication}${grip('move-lambert-exponential', ePower(qmath(state.shift)), interactive)}</span>` : '';
+            ? multiplication + grip('move-lambert-exponential', ePower(qmath(state.shift)), interactive) : '';
         return [scalar + productHTML(state.u, exponent, interactive && state.kind === 'lambert-exponent') + extra, exponentialHTML(state.right)];
     }
     if (state.kind === 'lambert') return [productHTML(state.u, state.u, false), exponentialHTML(state.z)];
+    return null;
+}
+
+export function divisionOperand(state: State, action: Action): string | null {
+    if (action === 'move-lambert-scalar' && state.kind === 'lambert-factors') return qmath(state.factor);
+    if (action === 'move-lambert-exponential' && state.kind === 'lambert-factors') return exponentialHTML(exponential(rat(1), state.shift));
+    if (action !== 'divide') return null;
+    if (state.kind === 'cases') return divisionOperand(state.lines[state.active], action);
+    if (state.kind === 'outer') return qmath(state.factor);
+    if (state.kind === 'linear') return qmath(state.left.a);
+    if (state.kind === 'arguments') {
+        const divisor = argumentDivisor(state);
+        return divisor ? qmath(divisor) : null;
+    }
+    return null;
+}
+
+export function reductionHTML(before: State, after: State, action: Action): [string, string] | null {
+    if (before.kind === 'cases' && after.kind === 'cases')
+        return reductionHTML(before.lines[before.active], after.lines[after.active], action);
+    const old = equationHTML(before), reduced = equationHTML(after);
+    if (!old || !reduced) return null;
+    const fromRight = isArgumentMove(action) && action.startsWith('move-right-')
+        || action === 'divide' && before.kind === 'arguments' && zero(before.left.a);
+    const destination = fromRight ? 0 : 1;
+    const divisor = divisionOperand(before, action);
+    if (divisor) {
+        reduced[destination] = frac(old[destination], divisor);
+        return reduced;
+    }
+    if (action === 'transpose' && (before.kind === 'outer' || before.kind === 'linear')) {
+        const moved = neg(before.kind === 'outer' ? before.offset : before.left.b);
+        reduced[1] = old[1] === '0' ? qmath(moved) : old[1] + signed(moved, qmath(abs(moved)));
+        return reduced;
+    }
+    if (isArgumentMove(action) && before.kind === 'arguments') {
+        const source = fromRight ? before.right : before.left;
+        const variable = action.endsWith('-x');
+        const moved = neg(variable ? source.a : source.b);
+        const body = variable ? affineHTML({ a: abs(moved), b: rat(0) }) : qmath(abs(moved));
+        reduced[destination] = old[destination] === '0' ? (moved.n < 0n ? '−' : '') + body : old[destination] + signed(moved, body);
+        return reduced;
+    }
+    if (action === 'move-log' && before.kind === 'log-difference') {
+        reduced[1] = old[1] + signed(rat(-1), ln(qmath(before.factor)));
+        return reduced;
+    }
     return null;
 }
 export function restrictionHTML(region: Region, affine?: Affine): string {

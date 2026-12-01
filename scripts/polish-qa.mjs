@@ -1,16 +1,18 @@
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
+import { classicWorld, twoByTwoIds } from './qa-campaign-fixture.mjs';
 const url = process.env.QA_URL || 'http://127.0.0.1:5194/';
 const browser = await chromium.launch({ headless: true, executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' });
 const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });
-await context.addInitScript(() => {
+await context.addInitScript(systemIds => {
     if (localStorage.getItem('polish-fixture')) return;
     const results = {}; for (let w=1;w<=6;w++) for(let n=1;n<=12;n++) results[`w${w}-${n}`]={stars:1,moves:20,time:10000,methods:[]};
-    localStorage.setItem('equation-breaker-v1',JSON.stringify({version:1,results,prefs:{motion:true,sound:false},active:null}));localStorage.setItem('polish-fixture','1');
-});
+    const systems = { results: Object.fromEntries(systemIds.map(id => [id, {stars:1,moves:1}])) };
+    localStorage.setItem('equation-breaker-v1',JSON.stringify({version:1,results,systems,prefs:{motion:true,sound:false},active:null}));localStorage.setItem('polish-fixture','1');
+}, twoByTwoIds);
 const page=await context.newPage(), errors=[],report=[];page.on('pageerror',e=>errors.push(e.message));await mkdir('test-results',{recursive:true});
-async function open(id){if(await page.locator('#pause').count()){await page.locator('#pause').click();await page.locator('#leave').click();}else await page.locator('[data-screen="worlds"]:visible').first().click();await page.locator(`[data-world="${+id[1]-1}"]`).click();await page.locator(`[data-level="${id}"]`).click();await page.evaluate(()=>document.fonts.ready);}
+async function open(id){if(await page.locator('#pause').count()){await page.locator('#pause').click();await page.locator('#leave').click();}else await page.locator('[data-screen="worlds"]:visible').first().click();await page.locator(`[data-world="${classicWorld(Number(id[1]) - 1)}"]`).click();await page.locator(`[data-level="${id}"]`).click();await page.evaluate(()=>document.fonts.ready);}
 async function geometry(id){const r=await page.evaluate(()=>{const rect=s=>{const r=document.querySelector(s).getBoundingClientRect();return{x:r.x,y:r.y,width:r.width,height:r.height,center:r.y+r.height/2};};return{width:innerWidth,scrollWidth:document.documentElement.scrollWidth,left:rect('.left-plate .blocks'),right:rect('.right-plate .blocks'),equal:rect('.equal-sign'),sizes:[...document.querySelectorAll('.blocks .block:not(.group)')].map(e=>getComputedStyle(e).fontSize),font:getComputedStyle(document.querySelector('.block')).fontFamily,loaded:document.fonts.check('450 32px Outfit'),uiLoaded:document.fonts.check('500 14px "DM Sans"')};});assert.ok(r.scrollWidth<=r.width+1,`${id}: page overflow`);assert.ok(Math.abs(r.left.center-r.equal.center)<2,`${id}: left/equal ${JSON.stringify(r)}`);assert.ok(Math.abs(r.right.center-r.equal.center)<2,`${id}: right/equal ${JSON.stringify(r)}`);assert.ok(r.loaded&&r.uiLoaded);assert.ok(new Set(r.sizes).size<=1,`Inconsistent term sizes ${JSON.stringify(r.sizes)}`);assert.match(r.font,/Outfit/);report.push({id,...r});}
 try{
  await page.goto(url);await page.locator('#play').waitFor();await page.evaluate(()=>document.fonts.ready);await page.screenshot({path:'test-results/polish-home.png',fullPage:true});

@@ -14,8 +14,10 @@ export const fenced=(content:string, kind:'round'|'set'='round')=>{
     const right=set?'M1 1 C8 1 8 5 8 10 L8 15 Q8 20 11 20 Q8 20 8 25 L8 30 C8 35 8 39 1 39':'M1 1 C13 8 13 32 1 39';
     return `<span class="math-group${set?' math-set':''}"><span class="math-fence" aria-hidden="true"><span class="sr-only">${set?'{':'('}</span><svg viewBox="0 0 12 40" preserveAspectRatio="none"><path d="${left}"/></svg></span><span class="math-group-content">${content}</span><span class="math-fence" aria-hidden="true"><span class="sr-only">${set?'}':')'}</span><svg viewBox="0 0 12 40" preserveAspectRatio="none"><path d="${right}"/></svg></span></span>`;
 };
+export const radicalHTML = (body: string, label?: string) =>
+    `<span class="radical"${label ? ` aria-label="${escape(label)}"` : ''}><span class="radical-symbol" aria-hidden="true"><span class="sr-only">√</span><svg viewBox="0 0 20 32" preserveAspectRatio="none"><path d="M1 19 L5 17 L10 29 L17 1 L20 1"/></svg></span><span class="radicand">${body}</span></span>`;
 export function math(e: Expr, raw = false): string {
-    if(e.kind==='radical')return `<span class="radical" aria-label="racine carrée de ${escape(str(e.radicand))}"><span class="radical-symbol" aria-hidden="true"><span class="sr-only">√</span><svg viewBox="0 0 20 32" preserveAspectRatio="none"><path d="M1 19 L5 17 L10 29 L17 1 L20 1"/></svg></span><span class="radicand">${math(c(e.radicand))}</span></span>`;
+    if(e.kind==='radical')return radicalHTML(math(c(e.radicand)), `racine carrée de ${str(e.radicand)}`);
     if(e.kind==='square')return `<span class="written-square">${fenced(math(e.base))}<sup>2</sup></span>`;
     if(e.kind==='quotient')return `<span class="fraction"><span>${math(e.numerator)}</span><span>${math(e.denominator)}</span></span>`;
 
