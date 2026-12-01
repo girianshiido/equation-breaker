@@ -1,9 +1,9 @@
-import { exactMono, exactMonoExpr, rational, scalarExpr, sNeg, sSign } from '../math/exact';
+import { exactMono, exactMonoExpr, scalarExpr, sNeg, sSign } from '../math/exact';
 import { rootExpression, type Solution } from '../math/solve';
 import { signedSquare } from '../math/squares';
 import { type Expr, terms, c, product } from '../math/ast';
 import { monomial, mono } from '../math/normalize';
-import { groupedFactor } from '../math/gestures';
+import { algebraicFactor, groupedFactor } from '../math/gestures';
 import { neg, one, type Rational, str } from '../math/rational';
 import { escape, format } from '../math/format';
 const fraction = (q: Rational) => q.d === 1n ? escape(String(q.n)) : `<span class="fraction"><span>${escape(String(q.n))}</span><span>${escape(String(q.d))}</span></span>`;
@@ -56,8 +56,9 @@ export function math(e: Expr, raw = false): string {
 function interactiveTerm(t: Expr, reveal: boolean): string {
     if(signedSquare(t))return math(t);
     const m = monomial(t);
-    const exact=exactMono(t);
-    if(exact?.degree===1&&!rational(exact.q))return `<span class="factor-grip" data-grip="algebraic-coefficient">${math(scalarExpr(exact.q))}</span><i>x</i>`;
+    const algebraic = algebraicFactor(t);
+    if (algebraic) return `<span class="factor-grip" data-grip="algebraic-coefficient">${math(scalarExpr(algebraic.q))}</span>`
+        + (algebraic.base.kind === 'sum' ? fenced(math(algebraic.base)) : math(algebraic.base));
     const group = m ? null : groupedFactor(t);
     if ((!m || !m.degree) && !group) return math(t);
     const q = group?.q ?? m!.q, negative = q.n < 0n, abs = negative ? neg(q) : q;
@@ -72,11 +73,13 @@ export function blocks(e: Expr, side: 'l' | 'r', selected: string[], highlight: 
         const id = e.kind === 'sum' ? `${side}.${i}` : side, m = monomial(t);
         const type = m ? (m.degree ? 'variable' : 'constant') : t.kind === 'fraction' ? 'rational' : 'group';
         const group = m ? null : groupedFactor(t), q = m?.q ?? group?.q;
-        const sq=signedSquare(t),em=exactMono(t);
-        const negative = sq?.sign===-1 || (!!em&&sSign(em.q)<0) || (!!q && q.n < 0n);
-        const revealMinusOne = !raw && selected.includes(id) && !sq && negative && q?.n === -1n && !!(m?.degree || group);
+        const sq=signedSquare(t),em=exactMono(t),algebraic=algebraicFactor(t);
+        const negative = sq ? sq.sign === -1 : algebraic ? sSign(algebraic.q) < 0 : em ? sSign(em.q) < 0 : !!q && q.n < 0n;
+        const revealMinusOne = !raw && selected.includes(id) && !sq && !algebraic && negative && q?.n === -1n && !!(m?.degree || group);
         const separateMinus = i > 0 && negative && !revealMinusOne;
-        const shown = separateMinus ? (sq?.sign===-1?t.kind==='product'?t.factors[1]:t : m ? mono(neg(m.q), m.degree) : em? exactMonoExpr(sNeg(em.q),em.degree): product(c(neg(group!.q)), group!.base)) : t;
+        const shown = separateMinus ? (sq?.sign===-1?t.kind==='product'?t.factors[1]:t : m ? mono(neg(m.q), m.degree)
+            : algebraic ? product(scalarExpr(sNeg(algebraic.q)), algebraic.base)
+            : em ? exactMonoExpr(sNeg(em.q),em.degree) : product(c(neg(group!.q)), group!.base)) : t;
         const operator = i ? `<span class="term-operator" aria-hidden="true">${separateMinus ? '−' : '+'}</span>` : '';
         return `<span class="term-unit ${i ? 'has-sign' : ''}">${operator}<button type="button" class="block ${type} ${selected.includes(id) ? 'selected' : ''} ${highlight.includes(id) ? 'hinted' : ''}" data-node="${id}" aria-pressed="${selected.includes(id)}" aria-label="${escape(format(t))}, membre ${side === 'l' ? 'gauche' : 'droit'}"><span class="math-expression">${raw ? math(shown, true) : interactiveTerm(shown, selected.includes(id))}</span></button></span>`;
     }).join('');

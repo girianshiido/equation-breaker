@@ -1,4 +1,4 @@
-import { exactMono, exactMonoExpr, scalarExpr, scalar, sNeg, sAdd, sZero, sDiv, sMul, exactPoly, exactFromPoly, pScale, rational } from './exact';
+import { exactMono, exactMonoExpr, hasExact, scalarExpr, scalar, sNeg, sAdd, sEqual, sZero, sDiv, sMul, exactPoly, exactFromPoly, pScale, rational, type Scalar } from './exact';
 import { c, nodeAt, product, sum, terms, type Equation, type Expr } from './ast';
 import { mono, monomial, tidy } from './normalize';
 import { add, div, mul, neg, one, rat, zero, type Rational } from './rational';
@@ -46,6 +46,37 @@ export function groupedFactor(e: Expr): { q: Rational; base: Expr } | null {
     visit(e);
     return factors.length ? { q, base: product(...factors) } : null;
 }
+function outerExactFactor(e: Expr): { q: Scalar; base: Expr } {
+    let q = scalar(1);
+    const factors: Expr[] = [];
+    const visit = (f: Expr) => {
+        if (f.kind === 'product') { f.factors.forEach(visit); return; }
+        if (f.kind === 'fraction') { q = sMul(q, scalar(div(rat(1), f.denominator))); visit(f.numerator); return; }
+        const m = exactMono(f);
+        if (m?.degree === 0) q = sMul(q, m.q);
+        else factors.push(f);
+    };
+    visit(e);
+    return { q, base: factors.length ? product(...factors) : c(1) };
+}
+export function algebraicFactor(e: Expr): { q: Scalar; base: Expr } | null {
+    if (!hasExact(e)) return null;
+    const m = exactMono(e);
+    if (m?.degree === 1 && rational(m.q) === null) return { q: m.q, base: { kind: 'variable' } };
+    if (e.kind !== 'product' && e.kind !== 'fraction') return null;
+    const factor = outerExactFactor(e);
+    return rational(factor.q) === null && factor.base.kind !== 'constant' ? factor : null;
+}
+
+function scaleExactMember(e: Expr, scale: Scalar): Expr {
+    return sum(...terms(e).flatMap(term => {
+        const m = exactMono(term);
+        if (m) return [exactMonoExpr(sMul(m.q, scale), m.degree)];
+        const { q, base } = outerExactFactor(term);
+        const coefficient = sMul(q, scale);
+        return terms(sEqual(coefficient, scalar(1)) ? base : product(scalarExpr(coefficient), base));
+    }));
+}
 export function scaleMember(e: Expr, q: Rational): Expr {
     return sum(...terms(e).flatMap(t => {
         const m = monomial(t);
@@ -66,8 +97,9 @@ export function gripValue(e: Expr, grip: Exclude<Grip, 'term'>): Rational {
 }
 export function gripExpression(e:Expr,grip:Exclude<Grip,'term'>):Expr {
     if(grip!=='algebraic-coefficient')return c(gripValue(e,grip));
-    const m=exactMono(e);if(!m||m.degree!==1||rational(m.q))throw Error('Sélectionne un coefficient contenant une racine.');
-    return scalarExpr(m.q);
+    const factor = algebraicFactor(e);
+    if (!factor) throw Error('Sélectionne un coefficient contenant une racine.');
+    return scalarExpr(factor.q);
 }
 /** A transit preview is deliberately NOT an equation state. Only the final drop is committed. */
 export function gesturePlan(eq: Equation, id: string, part: Grip): GesturePlan {
@@ -77,21 +109,25 @@ export function gesturePlan(eq: Equation, id: string, part: Grip): GesturePlan {
     if (origin.kind === 'sum' && !id.includes('.')) throw Error('Choisis un bloc de cette somme.');
     const m = exactMono(term);
     if (part === 'term' && (!m || sZero(m.q) || m.degree > 2)) throw Error('Développe ce groupe pour déplacer ses termes, ou saisis son facteur par un appui long.');
-    let inFlightSource: Expr, rawTarget: Expr, carried: Expr, arrived: Expr, mirror: string, label: string, why: string;
+    let inFlightSource: Expr, rawTarget: Expr, resultTarget: Expr, carried: Expr, arrived: Expr, mirror: string, label: string, why: string;
     if (part === 'term') {
         const index = origin.kind === 'sum' ? Number(id.split('.')[1]) : 0;
         const rest = terms(origin).filter((_, i) => i !== index);
         inFlightSource = rest.length ? sum(...rest) : c(0);
         carried = exactMonoExpr(m!.q,m!.degree); arrived = exactMonoExpr(sNeg(m!.q), m!.degree);
         rawTarget = sum(...terms(target), arrived);
+        resultTarget = reduceTop(rawTarget);
         mirror = `+ (${format(arrived)})`;
         label = `Ajouter ${format(arrived)} aux deux membres · déplacement de ${format(term)}`;
         why = 'Le changement de signe représente l’ajout de l’opposé aux deux membres. Le terme d’origine s’annule ; le terme déposé se réduit avec ses semblables.';
     } else if(part==='algebraic-coefficient') {
         carried=gripExpression(term,part);arrived=carried;
         const q=sDiv(scalar(1),exactPoly(carried)[0]);
-        inFlightSource=exactFromPoly(pScale(exactPoly(origin),q));
+        // Keep the existing normal form when replaying a previously available linear gesture.
+        const scale = (member: Expr) => m?.degree === 1 ? exactFromPoly(pScale(exactPoly(member), q)) : scaleExactMember(member, q);
+        inFlightSource=scale(origin);
         rawTarget={kind:'quotient',numerator:target,denominator:carried};
+        resultTarget=scale(target);
         mirror=`÷ (${format(carried)})`;label=`Diviser les deux membres par ${format(carried)}`;
         why='Le coefficient avec sa racine est une constante exacte non nulle. Chaque terme des deux membres est divisé par ce même nombre.';
     } else {
@@ -99,6 +135,7 @@ export function gesturePlan(eq: Equation, id: string, part: Grip): GesturePlan {
         const dividing = part !== 'denominator';
         const scale = dividing ? div(rat(1), value) : value;
         inFlightSource = scaleMember(origin, scale);
+        resultTarget = scaleMember(target, scale);
         rawTarget = dividing ? { kind: 'fraction', numerator: target, denominator: value } : { kind: 'product', factors: [c(value), target] };
         carried = c(value); arrived = carried;
         mirror = `${dividing ? '÷' : '×'} ${operandText(value)}`;
@@ -106,6 +143,5 @@ export function gesturePlan(eq: Equation, id: string, part: Grip): GesturePlan {
         why = `${dividing ? 'Chaque terme des deux membres est divisé' : 'Chaque terme des deux membres est multiplié'} par ${operandText(value)}, une constante non nulle. Pendant le trajet, le signe égal est suspendu : seule la transformation complète est validée.`;
     }
     const landing = withSides(source, inFlightSource, rawTarget);
-    const resultTarget = part === 'term' ? reduceTop(rawTarget) : part==='algebraic-coefficient'?exactFromPoly(exactPoly(rawTarget)):scaleMember(target, part !== 'denominator' ? div(rat(1), gripValue(term, part)) : gripValue(term, part));
     return { action: { kind: 'drag', id, part }, source, destination, inFlightSource, landing, result: withSides(source, inFlightSource, resultTarget), carried, arrived, mirror, label, why };
 }

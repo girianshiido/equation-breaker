@@ -162,6 +162,26 @@ try {
     assert.equal(await page.locator('.right-plate [data-node]').getAttribute('aria-label'),'−1/2, membre droit');
     await page.reload();await page.locator('.brand').click();await page.locator('#resume').click();assert.equal(await page.locator('.right-plate [data-node]').getAttribute('aria-label'),'−1/2, membre droit');
     report.push({test:'Real touch division by an exact radical coefficient at 320×568, followed by recovery',passed:true});
+    await openLevel(plans.find(p=>p.id==='w5-12'));
+    await act({kind:'complete-square',ids:['l.0','l.1']});
+    await act({kind:'write-square',id:'l.1'});
+    await act({kind:'difference-squares',ids:['l.0','l.1']});
+    const external = page.locator('[data-node="l"] [data-grip="algebraic-coefficient"]');
+    assert.equal(await external.count(),1);
+    await external.scrollIntoViewIfNeeded();
+    const factorBox=await external.boundingBox(), rightPlate=await page.locator('.right-plate').boundingBox();
+    const lift={x:factorBox.x+factorBox.width/2,y:factorBox.y+factorBox.height/2};
+    await touchSession.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[lift]});
+    await page.locator('.drag-token .radical').waitFor();
+    assert.match(await page.locator('.left-plate [data-node="l"]').getAttribute('aria-label'),/^x.*√/);
+    const drop={x:rightPlate.x+rightPlate.width/2,y:rightPlate.y+rightPlate.height/2};
+    for(let i=1;i<=8;i++)await touchSession.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:lift.x+(drop.x-lift.x)*i/8,y:lift.y+(drop.y-lift.y)*i/8}]});
+    await touchSession.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+    await page.waitForFunction(()=>document.querySelector('.game')?.getAttribute('aria-busy')==='false');
+    assert.equal(await page.locator('#moves').textContent(),'4');
+    assert.equal(await page.locator('#split').isVisible(),true);
+    assert.equal(await page.locator('.right-plate .blocks').innerText(),'0');
+    report.push({test:'Real touch detaches the leftmost √2 without expanding the remaining product',passed:true});
     // Responsive arena, including the longest expressions and large-text accessibility mode.
     for (const size of [{ width: 320, height: 568 }, { width: 360, height: 640 }, { width: 390, height: 844 }, { width: 430, height: 932 }, { width: 768, height: 1024 }, { width: 1440, height: 900 }, { width: 844, height: 390 }]) {
         await page.setViewportSize(size);

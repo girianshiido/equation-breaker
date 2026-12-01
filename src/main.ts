@@ -17,7 +17,7 @@ import './curves/style.css';
 import { campaignWorlds, campaignStages, campaignStageCount, campaignStarCount, campaignCompleted, campaignStars, campaignFrontier, campaignWorldUnlocked, campaignStageUnlocked, equationCampaignWorlds, stageResult, type CampaignStage } from './levels/progression';
 import { systemCampaignWorlds, systemLevels, systemSizeForCampaignWorld } from './systems/levels';
 import { SystemsController } from './systems/view';
-import { exactMono, rational, exactMonoExpr, sNeg, sZero } from './math/exact';
+import { exactMono, exactMonoExpr, sNeg, sZero } from './math/exact';
 import { squareCompletion, squareEquation, writeSquare, differenceOfSquares, commonFactor, positiveSquareSum } from './math/squares';
 import './ui/styles.css';
 import './ui/polish.css';
@@ -38,7 +38,7 @@ import { transform, expandable, factorable, zeroBranches, type Action } from './
 import { solve, solutionText, terminal } from './math/solve';
 import { math, blocks, solutionMath } from './ui/math';
 import { bindGestures, type PickedGrip } from './ui/gestures';
-import { gripValue, groupedFactor, gripExpression } from './math/gestures';
+import { algebraicFactor, gripValue, groupedFactor, gripExpression } from './math/gestures';
 installTouchGuards();
 let functionUI: FunctionGame | null = null;
 let systemsUI: SystemsController | null = null;
@@ -277,7 +277,7 @@ function available() {
         }
     }
     if (selected.length === 1) {
-        const e = nodeAt(eq, selected[0]), m = monomial(e), exact=exactMono(e), irrational=!!exact&&exact.degree===1&&!rational(exact.q), group = irrational?null:groupedFactor(e);
+        const e = nodeAt(eq, selected[0]), m = monomial(e), exact=exactMono(e), irrational=!!algebraicFactor(e), group = irrational?null:groupedFactor(e);
         if (exact && !sZero(exact.q) && exact.degree <= 2)
             html += button('opposite', `Ajouter l’opposé ${format(exactMonoExpr(sNeg(exact.q),exact.degree))} aux deux membres`, 'action balance-action');
         if ((m && m.degree === 1) || group) {

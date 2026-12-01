@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { c, equation, nodeAt } from '../src/math/ast';
 import { gesturePlan, gripValue } from '../src/math/gestures';
-import { transform } from '../src/math/transformations';
+import { transform, zeroBranches } from '../src/math/transformations';
 import { equationText, format } from '../src/math/format';
 import { solve, solutionKey } from '../src/math/solve';
 import { normalize, same } from '../src/math/normalize';
@@ -129,6 +129,23 @@ describe('Manipulations progressives', () => {
         expect(equationText(p.result)).toBe('x + 3 = 2');
         expect(transform(eq, p.action).equation).toEqual(p.result);
         expect(equationText(eq)).toBe('3(x + 3) = 6');
+    });
+    it('saisit la racine extérieure issue d’une différence de carrés et conserve le produit nul', () => {
+        const game = start(campaign.find(level => level.id === 'w5-12')!);
+        perform(game, { kind: 'complete-square', ids: ['l.0','l.1'] });
+        perform(game, { kind: 'write-square', id: 'l.1' });
+        perform(game, { kind: 'difference-squares', ids: ['l.0','l.1'] });
+        const eq = game.s.eq;
+        const gripHTML = blocks(eq.left,'l',[],[]);
+        expect(gripHTML.match(/data-grip="algebraic-coefficient"/g)).toHaveLength(1);
+        const plan = gesturePlan(eq,'l','algebraic-coefficient');
+        expect(format(plan.carried)).toBe('√(2)');
+        expect(plan.inFlightSource).toMatchObject({kind:'product',factors:[{kind:'variable'},{kind:'sum'}]});
+        expect(plan.landing.right).toMatchObject({kind:'quotient',numerator:c(0)});
+        expect(solutionKey(solve(plan.result))).toBe(solutionKey(solve(eq)));
+        expect(zeroBranches(plan.result)).toHaveLength(2);
+        perform(game,plan.action);
+        expect(restore(snapshot(game,'campaign',0,0))?.game.s.eq).toEqual(plan.result);
     });
     it('divise aussi les autres termes et fonctionne depuis la droite et avec un signe négatif', () => {
         for (const [source, id, expected] of [
