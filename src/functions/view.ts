@@ -2,7 +2,7 @@ import { escape } from '../math/format';
 import { one, str, zero } from '../math/rational';
 import { fenced } from '../ui/math';
 import type { Cue } from '../ui/sound';
-import { apply, argumentCandidate, argumentDivisor, domainText, hint, isArgumentMove, solution, terminal, type Action, type State, type Value } from './engine';
+import { apply, argumentCandidate, argumentDivisor, canApplyLambertInX, domainText, hint, isArgumentMove, solution, terminal, type Action, type State, type Value } from './engine';
 import { affineHTML, equationHTML, initialRestriction, restrictionHTML, valueHTML } from './render';
 import { countsAsMove, newSnapshot, replay, type FunctionSnapshot, type FunctionResult } from './save';
 import { lambertWorld, type FunctionLevel } from './levels';
@@ -24,6 +24,11 @@ const btn = (action: Action, label: string, css = 'action') => `<button type="bu
 const operand = (s: string) => s.startsWith('-') ? `(−${s.slice(1)})` : s;
 const reject = () => btn('empty', 'Rejeter la valeur hors du domaine', 'action special');
 const tick = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>';
+const branchControls = (variable: 'x' | 'u') => `<p class="selection-help">Quelles branches de W donnent les valeurs réelles de <i>${variable}</i> ?</p>`
+    + btn('branches-0', `${branchHTML('0')} seule`)
+    + btn('branches--1', `${branchHTML('-1')} seule`)
+    + btn('branches-both', `${branchHTML('0')} et ${branchHTML('-1')}`)
+    + btn('empty', 'Aucune solution réelle');
 
 function expression(state: State, interactive = false): string {
     const eq = equationHTML(state, interactive);
@@ -32,6 +37,7 @@ function expression(state: State, interactive = false): string {
 
 function controls(state: State): string {
     if (state.kind === 'outer') {
+        if (canApplyLambertInX(state)) return branchControls('x');
         const operations = [
             !zero(state.offset) ? btn('transpose', 'Déplacer la constante') : '',
             !one(state.factor) ? btn('divide', `Diviser par ${operand(str(state.factor))}`) : ''
@@ -60,11 +66,7 @@ function controls(state: State): string {
         !one(state.left.a) ? btn('divide', `Diviser par ${operand(str(state.left.a))}`) : '',
         terminal(state) && state.domain ? reject() : ''
     ].join('') || '<p class="selection-help">Vérifie la valeur obtenue, puis touche la coche.</p>';
-    if (state.kind === 'lambert') return '<p class="selection-help">Quelles branches réelles donnent les solutions de cette équation ?</p>'
-        + btn('branches-0', `${branchHTML('0')} seule`)
-        + btn('branches--1', `${branchHTML('-1')} seule`)
-        + btn('branches-both', `${branchHTML('0')} et ${branchHTML('-1')}`)
-        + btn('empty', 'Aucune solution réelle');
+    if (state.kind === 'lambert') return branchControls('u');
     if (state.kind === 'cases') return state.completed.includes(state.active) ? '<p class="selection-help">Ce cas est validé.</p>' : controls(state.lines[state.active]);
     return '<p class="selection-help">Valide l’ensemble vide avec la coche.</p>';
 }
@@ -77,7 +79,7 @@ function note(state: State): string {
     if (state.kind === 'pair' && state.fn === 'ln') return `Domaine : ${escape(domainText([state.left, state.right]).replaceAll('-', '−'))}`;
     if ((state.kind === 'linear' || state.kind === 'arguments') && state.domain)
         return `Domaine : ${escape(domainText(state.domain).replaceAll('-', '−'))}`;
-    if (state.kind === 'lambert') return `<i>u</i> = ${affineHTML(state.u)}${state.region ? `<span class="fn-domain-gap">${restrictionHTML(state.region)}</span>` : ''}`;
+    if (state.kind === 'lambert') return `Pour retrouver <i>x</i>, utilise <i>u</i> = ${affineHTML(state.u)}${state.region ? `<span class="fn-domain-gap">${restrictionHTML(state.region)}</span>` : ''}`;
     if (state.kind === 'cases' && state.region) return restrictionHTML(state.region, state.u);
     if (state.kind === 'impossible') return state.reason;
     return '';
@@ -89,14 +91,17 @@ function explanation(before: State, after: State, action: Action): string {
         : 'On applique ln aux deux membres positifs. Pour tout u réel, ln(eᵘ) = u.';
     if (action === 'exp') return 'On applique exp aux deux membres. Pour A > 0, eˡⁿ⁽ᴬ⁾ = A.';
     if (action === 'normalize' && before.kind === 'outer' && after.kind === 'lambert')
-        return 'On choisit u pour que le facteur soit proportionnel à u et que l’exposant soit u plus une constante. On reporte les facteurs constants à droite.';
+        return 'On exprime u en fonction de x. Une fois le produit écrit sous la forme u eᵘ, on trouve u avec W, puis on retrouve x.';
     if (action === 'move-log') return 'On soustrait le même logarithme aux deux membres et on utilise ln(A) − ln(B) = ln(A/B).';
     if (action === 'divide') return 'Les deux membres sont divisés par le même nombre non nul.';
     if (action === 'transpose' || isArgumentMove(action)) return 'On ajoute le même opposé aux deux membres, puis on réduit.';
-    if (action.startsWith('branches') && before.kind === 'lambert') {
-        if (before.z.q.n === -1n && before.z.q.d === 1n && before.z.r.n === -1n && before.z.r.d === 1n)
-            return 'En −1/e, les deux branches donnent u = −1. Un seul cas suffit.';
-        return 'Chaque branche retenue fournit une valeur de u. Isole x et valide chaque cas.';
+    if (action.startsWith('branches-') && after.kind === 'cases') {
+        const argument = before.kind === 'lambert' ? before.z : before.kind === 'outer' ? before.right : null;
+        const variable = before.kind === 'lambert' ? 'u' : 'x';
+        if (argument?.q.n === -1n && argument.q.d === 1n && argument.r.n === -1n && argument.r.d === 1n)
+            return `En −1/e, les deux branches donnent ${variable} = −1. Un seul cas suffit.`;
+        return variable === 'u' ? 'Chaque branche retenue donne une valeur de u. Isole x et valide chaque cas.'
+            : 'Chaque branche retenue donne directement une valeur de x. Valide chaque cas.';
     }
     if (after.kind === 'impossible') return after.reason;
     return '';
@@ -196,7 +201,7 @@ export class FunctionGame {
         });
         on('#fn-history', () => this.dialog('Étapes', `<ol class="fn-history">${this.history.map(s => `<li>${expression(s)}</li>`).join('')}</ol>`));
         on('#fn-rule', () => this.dialog('La règle', level.world === lambertWorld
-            ? '<p>La fonction W donne les antécédents de u eᵘ. W₀ correspond à u ≥ −1 et W₋₁ à u ≤ −1. Pour −1/e &lt; z &lt; 0, les deux valeurs sont distinctes. En z = −1/e, elles valent toutes deux −1. Pour z ≥ 0, seule W₀ existe dans ℝ. Pour z &lt; −1/e, il n’y a aucune valeur réelle.</p><p>Une restriction sur u peut éliminer une branche.</p>'
+            ? '<p>On cherche x. Si le membre de gauche est x eˣ, on utilise W directement. Sinon, on peut poser u en fonction de x pour obtenir u eᵘ. W donne alors les valeurs de u, puis on isole x.</p><p>Compare le nombre à droite à −1/e et à 0. En dessous de −1/e, il n’y a aucune valeur réelle. En −1/e, les deux branches donnent −1. Entre −1/e et 0 strictement, il y a deux valeurs distinctes. À partir de 0, on utilise seulement W₀.</p><p>W₀ donne une valeur ≥ −1. W₋₁ donne une valeur ≤ −1. La restriction affichée peut donc éliminer une branche.</p>'
             : '<p>Sur ℝ, eᵘ &gt; 0. Le logarithme s’applique aux nombres strictement positifs. ln(eᵘ) = u et eˡⁿ⁽ᴬ⁾ = A pour A &gt; 0.</p><p>Si tu prends le logarithme d’un produit de deux facteurs positifs, tu peux écrire la somme de leurs logarithmes.</p>'));
         on('#fn-restart', () => this.dialog('Recommencer ?', '<p>Repars de l’équation initiale.</p>', () => {
             this.draft = newSnapshot(level);

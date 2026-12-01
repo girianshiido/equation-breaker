@@ -49,9 +49,14 @@ export type Action = 'transpose' | 'divide' | 'ln' | 'exp' | 'normalize'
 function fail(message: string): never { throw Error(message); }
 const logRange = 'Le logarithme réel impose un argument strictement positif.';
 const expRange = 'Une exponentielle est toujours strictement positive.';
-const lambertRange = 'Le minimum de u ↦ u eᵘ est −1/e, atteint en u = −1.';
 const isolated = (member: Affine) => one(member.a) && zero(member.b);
 export const terminal = (line: Linear) => isolated(line.left);
+
+export function canApplyLambertInX(state: State): boolean {
+    return state.kind === 'outer' && state.atom.kind === 'product'
+        && one(state.factor) && zero(state.offset)
+        && isolated(state.atom.linear) && isolated(state.atom.exponent);
+}
 
 export function argumentCandidate(state: Arguments): Rational | null {
     if (isolated(state.left) && zero(state.right.a)) return state.right.b;
@@ -164,6 +169,9 @@ export function apply(state: State, action: Action): State {
             if (action === 'ln' || action === 'exp') return invert(state, action);
             if (action === 'empty' && state.atom.kind === 'exp' && zero(state.offset) && one(state.factor) && state.right.q.n <= 0n)
                 return { kind: 'impossible', reason: expRange };
+            if ((action.startsWith('branches-') || action === 'empty') && canApplyLambertInX(state))
+                return apply({ kind: 'lambert', u: affine(1), z: state.right, region: state.region }, action);
+            // Keep normalization available when replaying older journals.
             if (action === 'normalize' && state.atom.kind === 'product' && zero(state.offset) && one(state.factor)) {
                 const { p, u, shift } = lambertSubstitution(state.atom);
                 return {
@@ -218,10 +226,14 @@ export function apply(state: State, action: Action): State {
         case 'lambert': {
             const atMinimum = equal(state.z.q, rat(-1)) && equal(state.z.r, rat(-1));
             const branches = realBranches(state.z, state.region);
-            if (!branches.length && action === 'empty') return { kind: 'impossible', reason: compareLambertMinimum(state.z) < 0 ? lambertRange : 'Sur u ≤ −1, le produit u eᵘ est strictement négatif.' };
+            if (!branches.length && action === 'empty') return { kind: 'impossible', reason: compareLambertMinimum(state.z) < 0
+                ? 'Le nombre à droite est inférieur au minimum −1/e.'
+                : 'Sous la condition affichée, le produit est strictement négatif.' };
             const chosen: Branch[] = action === 'branches-both' ? ['-1', '0'] : action === 'branches-0' ? ['0'] : action === 'branches--1' ? ['-1'] : [];
-            if (chosen.length && !atMinimum && chosen.join() !== branches.join())
-                return fail('Compare z à −1/e et à 0, puis vérifie la restriction éventuelle sur u.');
+            if ((action === 'empty' && branches.length) || (chosen.length && !atMinimum && chosen.join() !== branches.join())) {
+                const restriction = state.region ? ' Vérifie aussi la restriction affichée.' : '';
+                return fail('Compare le nombre à droite à −1/e et à 0 pour choisir les branches.' + restriction);
+            }
             if (chosen.length) {
                 const distinct = atMinimum ? [chosen.at(-1)!] : branches;
                 return { kind: 'cases', lines: distinct.map(branch => ({ kind: 'linear', left: state.u, right: wValue(state.z, branch) })),
@@ -260,6 +272,12 @@ export function solution(state: State): Value[] | null {
     return null;
 }
 
+function lambertHint(region?: Region): string {
+    return region
+        ? 'W₀ donne une valeur ≥ −1 et W₋₁ une valeur ≤ −1. Tiens compte de la restriction affichée.'
+        : 'Compare le nombre à droite à −1/e et à 0. Entre −1/e et 0 strictement, les deux branches donnent des valeurs distinctes. En dessous de −1/e, il n’y a pas de solution réelle.';
+}
+
 export function hint(state: State): string {
     switch (state.kind) {
         case 'outer':
@@ -269,7 +287,8 @@ export function hint(state: State): string {
                 : 'Divise les deux membres par le coefficient.';
             if (state.atom.kind === 'ln') return 'Applique l’exponentielle aux deux membres.';
             if (state.atom.kind === 'exp') return state.right.q.n <= 0n ? expRange : 'Applique ln aux deux membres.';
-            return 'Pose u pour faire apparaître le même argument dans le facteur et l’exposant.';
+            if (canApplyLambertInX(state)) return lambertHint(state.region);
+            return 'Exprime u en fonction de x pour écrire le membre de gauche sous la forme u eᵘ.';
         case 'pair': return 'Applique la fonction réciproque aux deux membres et garde le domaine.';
         case 'arguments':
             if (!zero(state.left.a) && !zero(state.right.a)) return 'Glisse un terme en x de l’autre côté du signe égal.';
@@ -277,7 +296,7 @@ export function hint(state: State): string {
             if (!argumentCandidate(state)) return 'Glisse la constante qui accompagne x dans l’autre membre.';
             return state.domain ? 'Vérifie si la valeur obtenue respecte le domaine.' : 'Tu peux valider cette valeur exacte.';
         case 'log-difference': return 'Déplace ln du coefficient. Utilise ln(A) − ln(B) = ln(A/B).';
-        case 'lambert': return state.region ? 'W₀ donne u ≥ −1 et W₋₁ donne u ≤ −1. Tiens compte de la restriction affichée.' : 'En dessous de −1/e, aucun antécédent réel. Entre −1/e et 0 strictement, deux branches. Aux autres valeurs admissibles, W₀ suffit.';
+        case 'lambert': return lambertHint(state.region);
         case 'cases': return hint(state.lines[state.active]);
         case 'linear':
             if (!zero(state.left.b)) return 'Déplace le terme constant dans le membre droit.';

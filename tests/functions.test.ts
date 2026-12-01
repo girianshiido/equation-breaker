@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { affine, apply, argumentDivisor, compareLambertMinimum, exponential, realBranches, solution, terminal, type Action, type State, type Value } from '../src/functions/engine';
+import { affine, apply, argumentDivisor, canApplyLambertInX, compareLambertMinimum, exponential, realBranches, solution, terminal, type Action, type State, type Value } from '../src/functions/engine';
 import { functionLevels, generatedFunction, type FunctionLevel } from '../src/functions/levels';
 import { decodeFunctions, newSnapshot } from '../src/functions/save';
 import { rat, type Rational } from '../src/math/rational';
@@ -75,11 +75,21 @@ it('détermine les branches réelles sans calcul flottant et déduplique le mini
     expect(realBranches(exponential(rat(-2),rat(-3)))).toEqual(['-1','0']);
     expect(realBranches(exponential(rat(-1,4)),'lower')).toEqual(['-1']);
     expect(realBranches(exponential(rat(-1,4)),'upper')).toEqual(['0']);
-    expect(() => run(find('w11-3'), ['normalize','branches-0'])).toThrow(/restriction/);
-    expect(() => run(find('w11-12'), ['normalize','branches-both'])).toThrow();
+    expect(() => run(find('w11-3'), ['branches-0'])).toThrow(/nombre à droite/);
+    expect(() => run(find('w11-12'), ['branches-both'])).toThrow(/restriction affichée/);
     for (const branch of ['branches-0','branches--1','branches-both'] as const) {
-        expect(solution(run(find('w11-4'), ['normalize',branch,'confirm']))).toEqual([{kind:'rational',q:rat(-1)}]);
+        expect(solution(run(find('w11-4'), [branch,'confirm']))).toEqual([{kind:'rational',q:rat(-1)}]);
     }
+});
+
+it('applique W directement à x et reprend les parties qui posaient u = x', () => {
+    const level = find('w11-1');
+    expect(canApplyLambertInX(level.equation)).toBe(true);
+    const values = solution(run(level, ['branches-0','confirm']));
+    expect(values).toEqual([{ kind: 'w', branch: '0', z: exponential(rat(1)) }]);
+    expect(solution(run(level, ['normalize','branches-0','confirm']))).toEqual(values);
+    expect(canApplyLambertInX(find('w11-6').equation)).toBe(false);
+    expect(() => run(find('w11-6'), ['branches-0'])).toThrow();
 });
 
 const elementaryPaths: Action[][] = [
@@ -115,7 +125,8 @@ function solveLevel(level: FunctionLevel): Value[] {
         }
     } else {
         const actions: Action[] = level.index === 9 ? ['transpose','divide'] : [];
-        state = run(level, [...actions,'normalize',lambertChoices[level.index]]);
+        const setup: Action[] = canApplyLambertInX(level.equation) ? [] : ['normalize'];
+        state = run(level, [...actions,...setup,lambertChoices[level.index]]);
     }
     for (let n = 0; n < 7; n++) {
         const roots = solution(state);
