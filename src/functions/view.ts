@@ -2,7 +2,7 @@ import { escape } from '../math/format';
 import { one, str, zero } from '../math/rational';
 import { fenced } from '../ui/math';
 import type { Cue } from '../ui/sound';
-import { apply, domainText, hint, solution, terminal, type Action, type State, type Value } from './engine';
+import { apply, argumentCandidate, argumentDivisor, domainText, hint, isArgumentMove, solution, terminal, type Action, type State, type Value } from './engine';
 import { affineHTML, equationHTML, initialRestriction, restrictionHTML, valueHTML } from './render';
 import { countsAsMove, newSnapshot, replay, type FunctionSnapshot, type FunctionResult } from './save';
 import { lambertWorld, type FunctionLevel } from './levels';
@@ -22,6 +22,7 @@ const stars = (n: number) => `<span class="stars" aria-label="${n} étoiles sur 
 const branchHTML = (branch: string) => `W<sub>${branch.replace('-', '−')}</sub>`;
 const btn = (action: Action, label: string, css = 'action') => `<button type="button" class="${css}" data-fn-action="${action}">${label}</button>`;
 const operand = (s: string) => s.startsWith('-') ? `(−${s.slice(1)})` : s;
+const reject = () => btn('empty', 'Rejeter la valeur hors du domaine', 'action special');
 const tick = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>';
 
 function expression(state: State, interactive = false): string {
@@ -46,12 +47,18 @@ function controls(state: State): string {
     }
     if (state.kind === 'pair') return state.fn === 'ln' ? btn('exp', 'Appliquer exp aux deux membres', 'action special')
         : btn('ln', 'Appliquer ln aux deux membres', 'action special');
-    if (state.kind === 'arguments') return btn('gather', 'Regrouper les termes en x');
+    if (state.kind === 'arguments') {
+        const candidate = argumentCandidate(state);
+        const divisor = argumentDivisor(state);
+        if (candidate) return state.domain ? reject() : '<p class="selection-help">Vérifie la valeur obtenue, puis touche la coche.</p>';
+        return '<p class="selection-help">Glisse les termes de part et d’autre du signe égal.</p>'
+            + (divisor ? btn('divide', `Diviser par ${operand(str(divisor))}`) : '');
+    }
     if (state.kind === 'log-difference') return btn('move-log', 'Déplacer le logarithme et réduire');
     if (state.kind === 'linear') return [
         !zero(state.left.b) ? btn('transpose', 'Déplacer la constante') : '',
         !one(state.left.a) ? btn('divide', `Diviser par ${operand(str(state.left.a))}`) : '',
-        terminal(state) && state.rejection ? btn('empty','Rejeter la valeur hors du domaine','action special') : ''
+        terminal(state) && state.domain ? reject() : ''
     ].join('') || '<p class="selection-help">Vérifie la valeur obtenue, puis touche la coche.</p>';
     if (state.kind === 'lambert') return '<p class="selection-help">Quelles branches réelles donnent les solutions de cette équation ?</p>'
         + btn('branches-0', `${branchHTML('0')} seule`)
@@ -85,7 +92,7 @@ function explanation(before: State, after: State, action: Action): string {
         return 'On choisit u pour que le facteur soit proportionnel à u et que l’exposant soit u plus une constante. On reporte les facteurs constants à droite.';
     if (action === 'move-log') return 'On soustrait le même logarithme aux deux membres et on utilise ln(A) − ln(B) = ln(A/B).';
     if (action === 'divide') return 'Les deux membres sont divisés par le même nombre non nul.';
-    if (action === 'transpose' || action === 'gather') return 'On ajoute le même opposé aux deux membres, puis on réduit.';
+    if (action === 'transpose' || isArgumentMove(action)) return 'On ajoute le même opposé aux deux membres, puis on réduit.';
     if (action.startsWith('branches') && before.kind === 'lambert') {
         if (before.z.q.n === -1n && before.z.q.d === 1n && before.z.r.n === -1n && before.z.r.d === 1n)
             return 'En −1/e, les deux branches donnent u = −1. Un seul cas suffit.';
@@ -131,7 +138,7 @@ export class FunctionGame {
             this.message = (error as Error).message;
         }
         this.options.save(this.draft);
-        this.paint();
+        return this.paint();
     }
 
     private verify() {
@@ -213,23 +220,32 @@ export class FunctionGame {
             void document.fonts.ready.then(fit);
             fit();
         }
+        return root;
     }
 
     private bindDrag(root: Element, signal: AbortSignal) {
         root.querySelectorAll<HTMLButtonElement>('[data-fn-grip]').forEach(button => {
             const action = button.dataset.fnGrip as Action;
-            button.onclick = () => root.querySelector<HTMLButtonElement>(`[data-fn-action="${action}"]`)?.focus();
+            const movableTerm = button.closest('.fn-movable-term');
+            const fromRight = button.dataset.fnSide === 'right';
+            button.onclick = event => {
+                if (!movableTerm) root.querySelector<HTMLButtonElement>(`[data-fn-action="${action}"]`)?.focus();
+                else if (event.detail === 0) this.perform(action)?.querySelector<HTMLButtonElement>('[data-fn-grip], #fn-validate')?.focus();
+            };
             button.addEventListener('pointerdown', event => {
                 if (event.button !== 0 || !event.isPrimary) return;
                 this.closeDrag?.();
                 const line = button.closest('.fn-line')!.getBoundingClientRect();
                 const equal = root.querySelector('.fn-equal')!.getBoundingClientRect();
+                const center = equal.left + equal.width / 2;
+                const crossedEqual = (x: number) => fromRight ? x < center : x > center;
                 const gesture = new AbortController();
                 let ghost: HTMLElement | null = null;
                 let dragged = false;
                 let paintedSign: string | undefined;
                 const clear = () => {
                     ghost?.remove();
+                    movableTerm?.classList.remove('fn-term-lifted');
                     gesture.abort();
                     if (button.hasPointerCapture(event.pointerId)) button.releasePointerCapture(event.pointerId);
                     this.closeDrag = undefined;
@@ -241,15 +257,15 @@ export class FunctionGame {
                     if (!ghost) {
                         dragged = true;
                         button.setPointerCapture(event.pointerId);
+                        movableTerm?.classList.add('fn-term-lifted');
                         ghost = document.createElement('span');
                         ghost.className = 'sys-term-ghost fn-ghost';
-
                         document.body.append(ghost);
                         this.options.tone('lift');
                     }
-                    const crossed = move.clientX > equal.left + equal.width / 2;
+                    const crossed = crossedEqual(move.clientX);
                     const sign = button.dataset.fnSign;
-                    const shown = crossed && sign ? (sign === '−' ? '+' : '−') : sign;
+                    const shown = crossed && sign ? (sign === '−' ? '+' : '−') : movableTerm && sign === '+' ? '' : sign;
                     if (!ghost.childNodes.length || paintedSign !== shown) {
                         ghost.innerHTML = (shown ?? '') + button.innerHTML;
                         paintedSign = shown;
@@ -261,7 +277,7 @@ export class FunctionGame {
                     if (up.pointerId !== event.pointerId) return;
                     clear();
                     if (!dragged) return;
-                    if (up.clientX > equal.left + equal.width / 2 && up.clientX <= line.right && up.clientY >= line.top && up.clientY <= line.bottom)
+                    if (crossedEqual(up.clientX) && up.clientX >= line.left && up.clientX <= line.right && up.clientY >= line.top && up.clientY <= line.bottom)
                         this.perform(action);
                 }, { signal: gesture.signal });
                 window.addEventListener('pointercancel', clear, { signal: gesture.signal });

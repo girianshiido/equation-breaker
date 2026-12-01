@@ -1,7 +1,7 @@
-import { neg, one, rat, zero, type Rational } from '../math/rational';
+import { neg, one, rat, str, zero, type Rational } from '../math/rational';
 import { c } from '../math/ast';
 import { math, fenced } from '../ui/math';
-import { lambertSubstitution, type Affine, type Atom, type Exponential, type FunctionName, type Region, type State, type Value } from './engine';
+import { lambertSubstitution, type Affine, type ArgumentMove, type Atom, type Exponential, type FunctionName, type Region, type State, type Value } from './engine';
 const qmath = (q: Rational) => math(c(q));
 const abs = (q: Rational) => q.n < 0n ? neg(q) : q;
 const frac = (top: string, bottom: string) => `<span class="fraction"><span>${top}</span><span>${bottom}</span></span>`;
@@ -36,6 +36,22 @@ type Grip = 'divide' | 'transpose' | 'move-log';
 const grip = (action: Grip, html: string, interactive: boolean, sign = '') => interactive
     ? `<button type="button" class="fn-grip" data-fn-grip="${action}" data-fn-sign="${sign}" title="${action === 'divide' ? 'Diviser les deux membres' : 'Déplacer le terme'}">${html}</button>`
     : html;
+
+function argumentMember(f: Affine, side: 'left' | 'right'): string {
+    const term = (action: ArgumentMove, q: Rational, body: string, label: string, leading: boolean) => {
+        const negative = q.n < 0n;
+        const button = `<button type="button" class="fn-grip" data-fn-grip="${action}" data-fn-side="${side}"
+            data-fn-sign="${negative ? '−' : '+'}" aria-label="Déplacer ${label}">${body}</button>`;
+        return `<span class="fn-movable-term">${leading ? (negative ? '−' : '') + button : signed(q, button)}</span>`;
+    };
+    const hasX = !zero(f.a);
+    const unitCoefficient = one(abs(f.a));
+    const coefficientHTML = unitCoefficient ? '' : qmath(abs(f.a));
+    const coefficientLabel = unitCoefficient ? (f.a.n < 0n ? '−' : '') : str(f.a).replace('-', '−');
+    const x = hasX ? term(`move-${side}-x`, f.a, coefficientHTML + '<i>x</i>', coefficientLabel + 'x', true) : '';
+    const constant = zero(f.b) ? '' : term(`move-${side}-constant`, f.b, qmath(abs(f.b)), str(f.b).replace('-', '−'), !hasX);
+    return x + constant || '0';
+}
 const isolatedLeft = (f: Affine, interactive: boolean) => {
     const coefficient = one(abs(f.a)) ? (f.a.n < 0n ? '−' : '') : qmath(f.a);
     return (coefficient && !one(f.a) ? grip('divide', coefficient, interactive) : coefficient)
@@ -49,7 +65,9 @@ export function equationHTML(state: State, interactive = false): [string, string
         return [(coefficient ? grip('divide', coefficient, interactive) : '') + productHTML(atom) + signed(offset,grip('transpose', qmath(abs(offset)), interactive, offset.n < 0n ? '−' : '+')), exponentialHTML(state.right)];
     }
     if (state.kind === 'pair') return [functionHTML(state.fn, state.left), functionHTML(state.fn, state.right)];
-    if (state.kind === 'arguments') return [affineHTML(state.left), affineHTML(state.right)];
+    if (state.kind === 'arguments') return interactive
+        ? [argumentMember(state.left, 'left'), argumentMember(state.right, 'right')]
+        : [affineHTML(state.left), affineHTML(state.right)];
     if (state.kind === 'linear') return [isolatedLeft(state.left, interactive), valueHTML(state.right)];
     if (state.kind === 'log-difference') return [affineHTML(state.left) + signed(rat(1), grip('move-log', ln(qmath(state.factor)), interactive, '+')), ln(qmath(state.right))];
     if (state.kind === 'lambert') return ['<i>u</i>' + ePower('<i>u</i>'), exponentialHTML(state.z)];

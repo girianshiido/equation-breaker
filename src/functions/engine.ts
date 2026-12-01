@@ -34,15 +34,44 @@ type Cases = { kind: 'cases'; lines: Linear[]; active: number; completed: number
 type Impossible = { kind: 'impossible'; reason: string };
 export type State = Outer | Pair | Arguments | Linear | LogDifference | Lambert | Cases | Impossible;
 export type Initial = Outer | Pair;
+const argumentMoves = {
+    'move-left-x': ['left', 'a', 'right'],
+    'move-left-constant': ['left', 'b', 'right'],
+    'move-right-x': ['right', 'a', 'left'],
+    'move-right-constant': ['right', 'b', 'left']
+} as const;
+export type ArgumentMove = keyof typeof argumentMoves;
+export const isArgumentMove = (action: Action): action is ArgumentMove => Object.hasOwn(argumentMoves, action);
 export type Action = 'transpose' | 'divide' | 'ln' | 'exp' | 'normalize'
     | 'move-log' | 'gather' | 'empty' | 'branches-0' | 'branches--1' | 'branches-both'
-    | 'case-0' | 'case-1' | 'confirm';
+    | 'case-0' | 'case-1' | 'confirm' | ArgumentMove;
 
 function fail(message: string): never { throw Error(message); }
 const logRange = 'Le logarithme réel impose un argument strictement positif.';
 const expRange = 'Une exponentielle est toujours strictement positive.';
 const lambertRange = 'Le minimum de u ↦ u eᵘ est −1/e, atteint en u = −1.';
-export const terminal = (line: Linear) => one(line.left.a) && zero(line.left.b);
+const isolated = (member: Affine) => one(member.a) && zero(member.b);
+export const terminal = (line: Linear) => isolated(line.left);
+
+export function argumentCandidate(state: Arguments): Rational | null {
+    if (isolated(state.left) && zero(state.right.a)) return state.right.b;
+    if (isolated(state.right) && zero(state.left.a)) return state.left.b;
+    return null;
+}
+
+export function argumentDivisor(state: Arguments): Rational | null {
+    const a = zero(state.right.a) ? state.left.a : zero(state.left.a) ? state.right.a : rat(0);
+    return zero(a) || one(a) ? null : a;
+}
+
+function outsideDomain(candidate: Rational, domain?: Affine[]): boolean {
+    return domain?.some(f => add(mul(f.a, candidate), f.b).n <= 0n) ?? false;
+}
+
+function rejectDomain(outside: boolean): Impossible {
+    if (outside) return { kind: 'impossible', reason: logRange };
+    return fail('La valeur obtenue respecte le domaine du logarithme.');
+}
 
 function compare(a: Rational, b: Rational): number {
     const difference = a.n * b.d - b.n * a.d;
@@ -149,21 +178,42 @@ export function apply(state: State, action: Action): State {
                 return { kind: 'arguments', left: state.left, right: state.right,
                     domain: state.fn === 'ln' ? [state.left, state.right] : undefined };
             break;
-        case 'arguments':
+        case 'arguments': {
+            if (isArgumentMove(action)) {
+                const [source, term, target] = argumentMoves[action];
+                const value = state[source][term];
+                if (!zero(value)) return { ...state,
+                    [source]: { ...state[source], [term]: rat(0) },
+                    [target]: { ...state[target], [term]: sub(state[target][term], value) }
+                };
+            }
+            if (action === 'divide') {
+                const divisor = argumentDivisor(state);
+                if (divisor) {
+                    const scale = ({a, b}: Affine): Affine => ({ a: div(a, divisor), b: div(b, divisor) });
+                    return { ...state, left: scale(state.left), right: scale(state.right) };
+                }
+            }
+            if (action === 'empty' && state.domain) {
+                const candidate = argumentCandidate(state);
+                if (candidate) return rejectDomain(outsideDomain(candidate, state.domain));
+            }
+            // Replay journals saved before transposition was available on both sides.
             if (action === 'gather') {
                 const a = sub(state.left.a, state.right.a);
                 const candidate = div(sub(state.right.b, state.left.b), a);
                 return { kind: 'linear', left: { a, b: state.left.b }, right: rational(state.right.b),
-                    domain: state.domain, rejection: state.domain?.some(f => add(mul(f.a, candidate), f.b).n <= 0n) ? logRange : undefined };
+                    domain: state.domain, rejection: outsideDomain(candidate, state.domain) ? logRange : undefined };
             }
             break;
+        }
         case 'log-difference':
             if (action === 'move-log')
                 return { kind: 'linear', left: state.left, right: logarithm(div(state.right, state.factor)) };
             break;
         case 'linear':
-            if (action === 'empty' && terminal(state) && state.rejection)
-                return { kind: 'impossible', reason: state.rejection };
+            if (action === 'empty' && terminal(state) && state.domain)
+                return rejectDomain(!!state.rejection);
             return linearStep(state, action);
         case 'lambert': {
             const atMinimum = equal(state.z.q, rat(-1)) && equal(state.z.r, rat(-1));
@@ -201,6 +251,10 @@ export function apply(state: State, action: Action): State {
 
 export function solution(state: State): Value[] | null {
     if (state.kind === 'impossible') return [];
+    if (state.kind === 'arguments') {
+        const candidate = argumentCandidate(state);
+        if (candidate && !outsideDomain(candidate, state.domain)) return [rational(candidate)];
+    }
     if (state.kind === 'linear' && terminal(state) && !state.rejection) return [state.right];
     if (state.kind === 'cases' && state.completed.length === state.lines.length) return state.lines.map(line => line.right);
     return null;
@@ -217,7 +271,11 @@ export function hint(state: State): string {
             if (state.atom.kind === 'exp') return state.right.q.n <= 0n ? expRange : 'Applique ln aux deux membres.';
             return 'Pose u pour faire apparaître le même argument dans le facteur et l’exposant.';
         case 'pair': return 'Applique la fonction réciproque aux deux membres et garde le domaine.';
-        case 'arguments': return 'Regroupe les termes en x dans le membre gauche.';
+        case 'arguments':
+            if (!zero(state.left.a) && !zero(state.right.a)) return 'Glisse un terme en x de l’autre côté du signe égal.';
+            if (argumentDivisor(state)) return 'Divise les deux membres par le coefficient de x.';
+            if (!argumentCandidate(state)) return 'Glisse la constante qui accompagne x dans l’autre membre.';
+            return state.domain ? 'Vérifie si la valeur obtenue respecte le domaine.' : 'Tu peux valider cette valeur exacte.';
         case 'log-difference': return 'Déplace ln du coefficient. Utilise ln(A) − ln(B) = ln(A/B).';
         case 'lambert': return state.region ? 'W₀ donne u ≥ −1 et W₋₁ donne u ≤ −1. Tiens compte de la restriction affichée.' : 'En dessous de −1/e, aucun antécédent réel. Entre −1/e et 0 strictement, deux branches. Aux autres valeurs admissibles, W₀ suffit.';
         case 'cases': return hint(state.lines[state.active]);

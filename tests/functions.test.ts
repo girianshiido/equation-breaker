@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { apply, compareLambertMinimum, exponential, realBranches, solution, terminal, type Action, type State, type Value } from '../src/functions/engine';
+import { affine, apply, argumentDivisor, compareLambertMinimum, exponential, realBranches, solution, terminal, type Action, type State, type Value } from '../src/functions/engine';
 import { functionLevels, generatedFunction, type FunctionLevel } from '../src/functions/levels';
 import { decodeFunctions, newSnapshot } from '../src/functions/save';
 import { rat, type Rational } from '../src/math/rational';
@@ -38,13 +38,33 @@ it('permet les deux premières démarches et calcule les mêmes solutions symbol
     expect(solution(run(find('w10-4'), ['divide','exp','transpose','divide']))?.map(evaluate)[0]).toBeCloseTo((3+Math.exp(2/5))/2);
 });
 
-it('refuse la conclusion prématurée et rejette une racine hors du domaine du logarithme', () => {
+it('déplace les termes dans les deux sens et valide x dans l’un ou l’autre membre', () => {
+    const level = find('w10-9');
+    const leftPath: Action[] = ['ln','move-right-x','move-left-constant','divide'];
+    const rightPath: Action[] = ['ln','move-left-x','move-right-constant','divide'];
+    expect(run(level, leftPath.slice(0, -1))).toMatchObject({ left: affine(2), right: affine(0, 5) });
+    expect(run(level, rightPath.slice(0, -1))).toMatchObject({ left: affine(0, -5), right: affine(-2) });
+    for (const events of [leftPath, rightPath, ['ln','gather','transpose','divide'] as Action[]]) {
+        expect(solution(run(level, events))).toEqual([{ kind: 'rational', q: rat(5, 2) }]);
+        const draft = { ...newSnapshot(level), events, moves: events.length };
+        expect(decodeFunctions({ active: draft }).active).toEqual(draft);
+    }
+});
+
+it('accepte uniquement le rejet d’une valeur hors du domaine du logarithme', () => {
     const zeroLevel = find('w10-5');
     expect(() => apply(zeroLevel.equation,'ln')).toThrow(/positive/);
     expect(solution(apply(zeroLevel.equation,'empty'))).toEqual([]);
-    const outside = run(find('w10-11'), ['exp','gather','transpose','divide']);
+    const moves: Action[] = ['exp','move-right-x','move-left-constant','divide'];
+    expect(() => apply(run(find('w10-11'), moves.slice(0,-1)), 'empty')).toThrow();
+    const outside = run(find('w10-11'), moves);
     expect(solution(outside)).toBeNull();
     expect(solution(apply(outside,'empty'))).toEqual([]);
+    const inside = run(find('w10-10'), moves);
+    expect(() => apply(inside, 'empty')).toThrow(/respecte le domaine/);
+    expect(solution(inside)).toEqual([{kind:'rational',q:rat(2)}]);
+    const singleLog = run(find('w10-2'), ['exp']);
+    expect(() => apply(singleLog, 'empty')).toThrow(/respecte le domaine/);
 });
 
 it('détermine les branches réelles sans calcul flottant et déduplique le minimum', () => {
@@ -66,8 +86,8 @@ const elementaryPaths: Action[][] = [
     ['ln','move-log'], ['exp'], ['transpose','divide','ln','transpose','divide'],
     ['divide','exp','transpose','divide'], ['empty'], ['exp','transpose','divide'],
     ['transpose','divide','empty'], ['divide','ln','transpose','divide'],
-    ['ln','gather','transpose','divide'], ['exp','gather','transpose','divide'],
-    ['exp','gather','transpose','divide','empty'], ['transpose','divide','exp','transpose','divide']
+    ['ln','move-right-x','move-left-constant','divide'], ['exp','move-right-x','move-left-constant','divide'],
+    ['exp','move-right-x','move-left-constant','divide','empty'], ['transpose','divide','exp','transpose','divide']
 ];
 const lambertChoices: Action[] = ['branches-0','branches-0','branches-both','branches-both','empty','branches-0',
     'branches-0','branches-both','branches-both','branches-0','branches-both','branches--1'];
@@ -77,7 +97,14 @@ function solveLevel(level: FunctionLevel): Value[] {
     if (level.world === 9 && level.seed === undefined) state = run(level, elementaryPaths[level.index]);
     else if (level.world === 9) {
         const { equation } = level;
-        if (equation.kind === 'pair') state = run(level,[equation.fn === 'ln' ? 'exp' : 'ln','gather']);
+        if (equation.kind === 'pair') {
+            const actions: Action[] = [equation.fn === 'ln' ? 'exp' : 'ln', 'move-right-x'];
+            if (equation.left.b.n) actions.push('move-left-constant');
+            state = run(level, actions);
+            if (state.kind !== 'arguments') throw Error('Expected affine arguments');
+            if (argumentDivisor(state)) state = apply(state, 'divide');
+            if (!solution(state)) state = apply(state, 'empty');
+        }
         else {
             const actions: Action[] = [];
             if (equation.offset.n) actions.push('transpose');

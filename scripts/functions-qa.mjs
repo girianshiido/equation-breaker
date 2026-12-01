@@ -14,6 +14,21 @@ const open = id => page.locator(`[data-function-level="${id}"]`).click();
 const formula = () => page.locator('.fn-line');
 const result = () => page.locator('.sys-solution');
 const map = () => page.locator('#fn-map').click();
+const cdp = await context.newCDPSession(page);
+const members = () => page.locator('.fn-line .fn-formula > span');
+const equation = async () => (await members().allTextContents()).map(text => text.trim()).join('');
+async function drag(action, toRight, flippedSign) {
+    const grip = page.locator(`[data-fn-grip="${action}"]`);
+    await grip.scrollIntoViewIfNeeded();
+    const at = await grip.boundingBox();
+    const end = await (toRight ? members().last() : members().first()).boundingBox();
+    const x = at.x + at.width/2, y = at.y + at.height/2, dx = end.x + end.width/2;
+    await cdp.send('Input.dispatchTouchEvent', { type:'touchStart', touchPoints:[{x,y}] });
+    for (let i=1;i<=5;i++)
+        await cdp.send('Input.dispatchTouchEvent', { type:'touchMove', touchPoints:[{x:x+(dx-x)*i/5,y}] });
+    if (flippedSign) assert.equal((await page.locator('.fn-ghost.changed-sign').textContent())[0],flippedSign);
+    await cdp.send('Input.dispatchTouchEvent', { type:'touchEnd', touchPoints:[] });
+}
 
 try {
     await page.goto(url + '#world-11');
@@ -50,14 +65,7 @@ try {
     await page.reload();
     await open('w10-3');
     const grip = page.locator('[data-fn-grip="transpose"]');
-    const at = await grip.boundingBox();
-    const end = await page.locator('.fn-formula > span').last().boundingBox();
-    const cdp = await context.newCDPSession(page);
-    const x = at.x + at.width/2, y = at.y + at.height/2, dx = end.x + end.width/2;
-    await cdp.send('Input.dispatchTouchEvent', { type:'touchStart', touchPoints:[{x,y}] });
-    for (let i=1;i<=5;i++)
-        await cdp.send('Input.dispatchTouchEvent', { type:'touchMove', touchPoints:[{x:x+(dx-x)*i/5,y}] });
-    await cdp.send('Input.dispatchTouchEvent', { type:'touchEnd', touchPoints:[] });
+    await drag('transpose', true);
     await grip.waitFor({ state:'detached' });
     await click('divide');
     await click('ln');
@@ -66,6 +74,41 @@ try {
     await check();
     assert.equal(await page.locator('.fn-result').count(),1);
     console.log('Transposition tactile et résolution validées.');
+
+    await map();
+    await open('w10-9');
+    await click('ln');
+    assert.equal(await equation(), '3x−1=x+4');
+    assert.equal(await page.locator('[data-fn-action="gather"]').count(), 0);
+    await drag('move-right-x', false, '−');
+    assert.equal(await equation(), '2x−1=4');
+    await drag('move-left-constant', true, '+');
+    assert.equal(await equation(), '2x=5');
+    await page.reload();
+    await page.locator('#fn-resume').click();
+    assert.equal(await equation(), '2x=5');
+    await click('divide');
+    await check();
+    assert.match((await result().innerText()).replace(/\s/g, ''), /52/);
+
+    for (const [level, valid] of [['w10-10',true],['w10-11',false]]) {
+        await map();
+        await open(level);
+        await click('exp');
+        assert.equal(await page.locator('[data-fn-action="empty"]').count(),0);
+        await page.locator('[data-fn-grip="move-right-x"]').press('Enter');
+        await drag('move-left-constant', true);
+        await click('divide');
+        assert.equal(await equation(), 'x=2');
+        await click('empty');
+        if (valid) {
+            assert.match(await page.locator('.sys-feedback').innerText(),/respecte le domaine/);
+            assert.equal(await equation(), 'x=2');
+        }
+        await check();
+        assert.equal((await result().innerText()).replace(/\s/g, ''), valid ? 'S={2}' : 'S=∅');
+    }
+    console.log('Transpositions dans les deux sens, reprise et choix de rejeter vérifiés.');
 
     await page.goto(url+'#world-11');
     await open('w11-3');

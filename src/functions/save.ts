@@ -6,6 +6,7 @@ export interface FunctionSnapshot { level: string; events: Action[]; moves: numb
 export interface FunctionData { results: Record<string, FunctionResult>; active: FunctionSnapshot | null }
 export const freshFunctions = (): FunctionData => ({ results: {}, active: null });
 const validActions = new Set<Action>(['transpose', 'divide', 'ln', 'exp', 'normalize', 'move-log',
+    'move-left-x', 'move-right-x', 'move-left-constant', 'move-right-constant',
     'gather', 'empty', 'branches-0', 'branches--1', 'branches-both', 'case-0', 'case-1', 'confirm']);
 const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 const count = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) ? Math.min(100000, Math.max(0, value)) : 0;
