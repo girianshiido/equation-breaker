@@ -1,0 +1,33 @@
+.fn-game .fn-board { padding: 18px 12px 64px; }
+.fn-line { min-height: 96px; display: flex; align-items: center; justify-content: center; }
+.fn-formula {
+    display: inline-flex; gap: .55em; align-items: center; white-space: nowrap;
+    font: 500 calc(clamp(23px, 5vw, 39px) * var(--fn-scale, 1)) var(--math-font);
+    color: #c8f9e8;
+}
+.fn-equal { color: #9abfc9; }
+.fn-power { display: inline-flex; align-items: baseline; }
+.fn-power sup { font-size: .64em; position: relative; top: -.55em; margin-left: .1em; }
+.fn-name { font-style: normal; margin-right: .04em; }
+.fn-game .fn-grip {
+    border: 0; background: transparent; padding: 0; font: inherit; color: inherit;
+    min-height: 40px; min-width: 20px; touch-action: none; cursor: grab; border-radius: 5px;
+}
+.fn-game .fn-grip:hover, .fn-game .fn-grip:focus-visible { background: #98e3cf23; }
+.fn-formula .term-operator { display: inline-block; margin: 0 .24em; color: #9abfc9; }
+.fn-domain { color: #b6d2d7; text-align: center; font: 500 15px var(--math-font); }
+.fn-domain-gap { margin-left: 1.15em; }
+.fn-actions { gap: 7px; }
+.fn-history { padding-left: 1.3em; }
+.fn-history li { margin-bottom: 12px; }
+.fn-history .fn-formula { font-size: 19px; }
+.fn-ghost { font-size: 26px; }
+.fn-map .fn-formula { font-size: 16px; }
+.fn-map .level-formula { overflow-x: auto; }
+.fn-result .sys-solution { font-size: clamp(20px, 5vw, 32px); }
+.fn-result .term-operator { margin: 0 .18em; }
+@media (max-width: 480px) {
+    .fn-game .fn-board { padding-top: 9px; }
+    .fn-line { min-height: 78px; }
+    .fn-domain { font-size: 13px; }
+}

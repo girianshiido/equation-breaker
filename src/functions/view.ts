@@ -1,0 +1,305 @@
+import { escape } from '../math/format';
+import { one, str, zero } from '../math/rational';
+import { fenced } from '../ui/math';
+import type { Cue } from '../ui/sound';
+import { apply, domainText, hint, solution, terminal, type Action, type State, type Value } from './engine';
+import { affineHTML, equationHTML, initialRestriction, restrictionHTML, valueHTML } from './render';
+import { countsAsMove, newSnapshot, replay, type FunctionSnapshot, type FunctionResult } from './save';
+import { lambertWorld, type FunctionLevel } from './levels';
+
+interface Options {
+    level: FunctionLevel;
+    saved?: FunctionSnapshot;
+    render: (html: string) => HTMLElement;
+    save: (snapshot: FunctionSnapshot) => void;
+    complete: (result: FunctionResult) => void;
+    back: () => void;
+    next: () => void;
+    nextLabel: string;
+    tone: (cue: Cue) => void;
+}
+const stars = (n: number) => `<span class="stars" aria-label="${n} étoiles sur 3">${'★'.repeat(n)}<span>${'☆'.repeat(3 - n)}</span></span>`;
+const branchHTML = (branch: string) => `W<sub>${branch.replace('-', '−')}</sub>`;
+const btn = (action: Action, label: string, css = 'action') => `<button type="button" class="${css}" data-fn-action="${action}">${label}</button>`;
+const operand = (s: string) => s.startsWith('-') ? `(−${s.slice(1)})` : s;
+const tick = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>';
+
+function expression(state: State, interactive = false): string {
+    const eq = equationHTML(state, interactive);
+    return eq ? `<span class="fn-formula" role="group" aria-label="Équation"><span>${eq[0]}</span><span class="fn-equal">=</span><span>${eq[1]}</span></span>` : 'S = ∅';
+}
+
+function controls(state: State): string {
+    if (state.kind === 'outer') {
+        const operations = [
+            !zero(state.offset) ? btn('transpose', 'Déplacer la constante') : '',
+            !one(state.factor) ? btn('divide', `Diviser par ${operand(str(state.factor))}`) : ''
+        ];
+        if (state.atom.kind === 'product') operations.push(btn('normalize', 'Poser u et former u eᵘ', 'action special'));
+        else {
+            operations.push(btn(state.atom.kind === 'ln' ? 'exp' : 'ln',
+                state.atom.kind === 'ln' ? 'Appliquer exp aux deux membres' : 'Appliquer ln aux deux membres', 'action special'));
+            if (state.atom.kind === 'exp' && zero(state.offset) && one(state.factor) && state.right.q.n <= 0n)
+                operations.push(btn('empty', 'Conclure : aucune solution réelle'));
+        }
+        return operations.join('');
+    }
+    if (state.kind === 'pair') return state.fn === 'ln' ? btn('exp', 'Appliquer exp aux deux membres', 'action special')
+        : btn('ln', 'Appliquer ln aux deux membres', 'action special');
+    if (state.kind === 'arguments') return btn('gather', 'Regrouper les termes en x');
+    if (state.kind === 'log-difference') return btn('move-log', 'Déplacer le logarithme et réduire');
+    if (state.kind === 'linear') return [
+        !zero(state.left.b) ? btn('transpose', 'Déplacer la constante') : '',
+        !one(state.left.a) ? btn('divide', `Diviser par ${operand(str(state.left.a))}`) : '',
+        terminal(state) && state.rejection ? btn('empty','Rejeter la valeur hors du domaine','action special') : ''
+    ].join('') || '<p class="selection-help">Vérifie la valeur obtenue, puis touche la coche.</p>';
+    if (state.kind === 'lambert') return '<p class="selection-help">Quelles branches réelles donnent les solutions de cette équation ?</p>'
+        + btn('branches-0', `${branchHTML('0')} seule`)
+        + btn('branches--1', `${branchHTML('-1')} seule`)
+        + btn('branches-both', `${branchHTML('0')} et ${branchHTML('-1')}`)
+        + btn('empty', 'Aucune solution réelle');
+    if (state.kind === 'cases') return state.completed.includes(state.active) ? '<p class="selection-help">Ce cas est validé.</p>' : controls(state.lines[state.active]);
+    return '<p class="selection-help">Valide l’ensemble vide avec la coche.</p>';
+}
+
+function note(state: State): string {
+    if (state.kind === 'outer') {
+        if (state.atom.kind === 'ln') return `Domaine : ${escape(domainText([state.atom.argument]).replaceAll('-', '−'))}`;
+        return initialRestriction(state);
+    }
+    if (state.kind === 'pair' && state.fn === 'ln') return `Domaine : ${escape(domainText([state.left, state.right]).replaceAll('-', '−'))}`;
+    if ((state.kind === 'linear' || state.kind === 'arguments') && state.domain)
+        return `Domaine : ${escape(domainText(state.domain).replaceAll('-', '−'))}`;
+    if (state.kind === 'lambert') return `<i>u</i> = ${affineHTML(state.u)}${state.region ? `<span class="fn-domain-gap">${restrictionHTML(state.region)}</span>` : ''}`;
+    if (state.kind === 'cases' && state.region) return restrictionHTML(state.region, state.u);
+    if (state.kind === 'impossible') return state.reason;
+    return '';
+}
+
+function explanation(before: State, after: State, action: Action): string {
+    if (action === 'ln') return after.kind === 'log-difference'
+        ? 'Le logarithme d’un produit positif donne ln(a eᵘ) = ln(a) + u.'
+        : 'On applique ln aux deux membres positifs. Pour tout u réel, ln(eᵘ) = u.';
+    if (action === 'exp') return 'On applique exp aux deux membres. Pour A > 0, eˡⁿ⁽ᴬ⁾ = A.';
+    if (action === 'normalize' && before.kind === 'outer' && after.kind === 'lambert')
+        return 'On choisit u pour que le facteur soit proportionnel à u et que l’exposant soit u plus une constante. On reporte les facteurs constants à droite.';
+    if (action === 'move-log') return 'On soustrait le même logarithme aux deux membres et on utilise ln(A) − ln(B) = ln(A/B).';
+    if (action === 'divide') return 'Les deux membres sont divisés par le même nombre non nul.';
+    if (action === 'transpose' || action === 'gather') return 'On ajoute le même opposé aux deux membres, puis on réduit.';
+    if (action.startsWith('branches') && before.kind === 'lambert') {
+        if (before.z.q.n === -1n && before.z.q.d === 1n && before.z.r.n === -1n && before.z.r.d === 1n)
+            return 'En −1/e, les deux branches donnent u = −1. Un seul cas suffit.';
+        return 'Chaque branche retenue fournit une valeur de u. Isole x et valide chaque cas.';
+    }
+    if (after.kind === 'impossible') return after.reason;
+    return '';
+}
+
+export class FunctionGame {
+    private frame: ResizeObserver | null = null;
+    private abort: AbortController | null = null;
+    private closeDrag?: () => void;
+    private history: State[];
+    private draft: FunctionSnapshot;
+    private message = '';
+
+    constructor(private options: Options) {
+        this.draft = options.saved ?? newSnapshot(options.level);
+        this.history = replay(options.level, this.draft.events);
+    }
+    private get state() { return this.history.at(-1)!; }
+
+    start() { this.options.save(this.draft); this.paint(); window.scrollTo(0,0); }
+    detach() {
+        this.abort?.abort();
+        this.frame?.disconnect();
+        this.closeDrag?.();
+    }
+
+    private perform(action: Action) {
+        if (this.draft.events.length >= 200) { this.message = 'Recommence pour repartir de l’équation initiale.'; this.paint(); return; }
+        try {
+            const before = this.state;
+            const after = apply(before, action);
+            this.history.push(after);
+            this.draft = { ...this.draft, events: [...this.draft.events, action],
+                moves: this.draft.moves + Number(countsAsMove(action)) };
+            this.message = explanation(before, after, action);
+            this.options.tone('drop');
+        } catch (error) {
+            this.draft = { ...this.draft, errors: this.draft.errors + 1 };
+            this.message = (error as Error).message;
+        }
+        this.options.save(this.draft);
+        this.paint();
+    }
+
+    private verify() {
+        if (this.state.kind === 'cases' && solution(this.state) === null) this.perform('confirm');
+        const result = solution(this.state);
+        if (result !== null) this.finish(result);
+        else if (this.state.kind !== 'cases') {
+            this.draft = { ...this.draft, errors: this.draft.errors + 1 };
+            this.message = 'Poursuis les transformations pour isoler x ou justifier l’absence de solution.';
+            this.options.save(this.draft);
+            this.paint();
+        }
+    }
+
+    private paint() {
+        this.detach();
+        const state = this.state;
+        const { level } = this.options;
+        const heading = level.seed !== undefined ? 'LABORATOIRE' : `MONDE ${level.world + 1} · ${level.index+1} / 12`;
+        const cases = state.kind === 'cases' ? `<div class="branches" aria-label="Cas réels">${state.branches.map((branch, i) =>
+            `<button type="button" class="${i === state.active ? 'active' : ''}" aria-pressed="${i === state.active}" data-fn-action="case-${i}">Cas ${i+1} · ${branchHTML(branch)}${state.completed.includes(i) ? ' ✓' : ''}</button>`).join('')}</div>` : '';
+        const domain = note(state);
+        const root = this.options.render(`<section class="sys-game fn-game">
+            <header class="sys-heading"><div><button id="fn-back" class="text-button">← ${level.seed !== undefined ? 'Laboratoire' : 'Niveaux'}</button>
+            <p class="eyebrow">${heading}</p><h1>${escape(level.title)}</h1></div>
+            <button type="button" id="fn-rule" class="text-button">La règle ↗</button></header>
+            <div class="sys-meter"><span><b>${this.draft.moves}</b> transformations</span><span>Objectif ★★★ : ≤ ${level.budget}</span></div>
+            ${cases}<div class="sys-board fn-board"><div class="fn-line">${expression(state, true)}</div>
+            ${domain ? `<div class="fn-domain">${domain}</div>` : ''}
+            <button type="button" id="fn-validate" class="primary sys-validate" aria-label="Valider l’équation">${tick}</button></div>
+            <div class="context-panel sys-action-panel"><div class="context-actions fn-actions">${controls(state)}</div></div>
+            <p class="sys-feedback" role="status">${escape(this.message || (level.world === lambertWorld
+                ? 'Résous dans ℝ et vérifie les branches admissibles.' : 'Isole x ou justifie l’absence de solution réelle.'))}</p>
+            <div class="sys-controls"><button id="fn-undo" class="utility" ${this.history.length > 1 ? '' : 'disabled'}>↶ Annuler</button>
+            <button id="fn-hint" class="utility">◉ Indice</button><button id="fn-history" class="utility">≡ Étapes</button>
+            <button id="fn-restart" class="text-button">Recommencer</button></div></section>`);
+        this.abort = new AbortController();
+        const signal = this.abort.signal;
+        const on = (selector: string, fn: () => void) => root.querySelector(selector)?.addEventListener('click', fn, { signal });
+        root.querySelectorAll<HTMLButtonElement>('[data-fn-action]').forEach(button => button.onclick = () => this.perform(button.dataset.fnAction as Action));
+        on('#fn-back', this.options.back);
+        on('#fn-validate', () => this.verify());
+        on('#fn-undo', () => {
+            this.history.pop();
+            this.draft = { ...this.draft, events: this.draft.events.slice(0,-1) };
+            this.message = 'Dernière étape annulée.';
+            this.options.save(this.draft);
+            this.paint();
+        });
+        on('#fn-hint', () => {
+            this.message = hint(this.state);
+            this.draft = { ...this.draft, hints: this.draft.hints + 1 };
+            this.options.save(this.draft);
+            this.paint();
+        });
+        on('#fn-history', () => this.dialog('Étapes', `<ol class="fn-history">${this.history.map(s => `<li>${expression(s)}</li>`).join('')}</ol>`));
+        on('#fn-rule', () => this.dialog('La règle', level.world === lambertWorld
+            ? '<p>La fonction W donne les antécédents de u eᵘ. W₀ correspond à u ≥ −1 et W₋₁ à u ≤ −1. Pour −1/e &lt; z &lt; 0, les deux valeurs sont distinctes. En z = −1/e, elles valent toutes deux −1. Pour z ≥ 0, seule W₀ existe dans ℝ. Pour z &lt; −1/e, il n’y a aucune valeur réelle.</p><p>Une restriction sur u peut éliminer une branche.</p>'
+            : '<p>Sur ℝ, eᵘ &gt; 0. Le logarithme s’applique aux nombres strictement positifs. ln(eᵘ) = u et eˡⁿ⁽ᴬ⁾ = A pour A &gt; 0.</p><p>Si tu prends le logarithme d’un produit de deux facteurs positifs, tu peux écrire la somme de leurs logarithmes.</p>'));
+        on('#fn-restart', () => this.dialog('Recommencer ?', '<p>Repars de l’équation initiale.</p>', () => {
+            this.draft = newSnapshot(level);
+            this.history = [level.equation];
+            this.message = '';
+            this.start();
+        }));
+        this.bindDrag(root, signal);
+        const board = root.querySelector<HTMLElement>('.fn-board')!;
+        const formula = board.querySelector<HTMLElement>('.fn-formula');
+        if (formula) {
+            const fit = () => {
+                if (!formula.isConnected) return;
+                formula.style.removeProperty('--fn-scale');
+                const base = parseFloat(getComputedStyle(formula).fontSize);
+                const ratio = formula.parentElement!.clientWidth / Math.max(1, formula.scrollWidth + 2);
+                formula.style.setProperty('--fn-scale', String(Math.max(14 / base, Math.min(1, ratio))));
+            };
+            this.frame = new ResizeObserver(fit);
+            this.frame.observe(board);
+            void document.fonts.ready.then(fit);
+            fit();
+        }
+    }
+
+    private bindDrag(root: Element, signal: AbortSignal) {
+        root.querySelectorAll<HTMLButtonElement>('[data-fn-grip]').forEach(button => {
+            const action = button.dataset.fnGrip as Action;
+            button.onclick = () => root.querySelector<HTMLButtonElement>(`[data-fn-action="${action}"]`)?.focus();
+            button.addEventListener('pointerdown', event => {
+                if (event.button !== 0 || !event.isPrimary) return;
+                this.closeDrag?.();
+                const line = button.closest('.fn-line')!.getBoundingClientRect();
+                const equal = root.querySelector('.fn-equal')!.getBoundingClientRect();
+                const gesture = new AbortController();
+                let ghost: HTMLElement | null = null;
+                let dragged = false;
+                let paintedSign: string | undefined;
+                const clear = () => {
+                    ghost?.remove();
+                    gesture.abort();
+                    if (button.hasPointerCapture(event.pointerId)) button.releasePointerCapture(event.pointerId);
+                    this.closeDrag = undefined;
+                };
+                this.closeDrag = clear;
+                window.addEventListener('pointermove', move => {
+                    if (move.pointerId !== event.pointerId) return;
+                    if (!dragged && Math.hypot(move.clientX-event.clientX, move.clientY-event.clientY) < 8) return;
+                    if (!ghost) {
+                        dragged = true;
+                        button.setPointerCapture(event.pointerId);
+                        ghost = document.createElement('span');
+                        ghost.className = 'sys-term-ghost fn-ghost';
+
+                        document.body.append(ghost);
+                        this.options.tone('lift');
+                    }
+                    const crossed = move.clientX > equal.left + equal.width / 2;
+                    const sign = button.dataset.fnSign;
+                    const shown = crossed && sign ? (sign === '−' ? '+' : '−') : sign;
+                    if (!ghost.childNodes.length || paintedSign !== shown) {
+                        ghost.innerHTML = (shown ?? '') + button.innerHTML;
+                        paintedSign = shown;
+                    }
+                    ghost.classList.toggle('changed-sign', crossed && !!sign);
+                    ghost.style.transform = `translate3d(${move.clientX}px,${move.clientY-30}px,0) translate(-50%,-50%)`;
+                }, { signal: gesture.signal });
+                window.addEventListener('pointerup', up => {
+                    if (up.pointerId !== event.pointerId) return;
+                    clear();
+                    if (!dragged) return;
+                    if (up.clientX > equal.left + equal.width / 2 && up.clientX <= line.right && up.clientY >= line.top && up.clientY <= line.bottom)
+                        this.perform(action);
+                }, { signal: gesture.signal });
+                window.addEventListener('pointercancel', clear, { signal: gesture.signal });
+                window.addEventListener('resize', clear, { signal: gesture.signal });
+                window.addEventListener('equation-multitouch', clear, { signal: gesture.signal });
+                window.addEventListener('keydown', e => { if (e.key === 'Escape') clear(); }, { signal: gesture.signal });
+            }, { signal });
+        });
+    }
+
+    private dialog(title: string, content: string, confirm?: () => void) {
+        const dialog = document.createElement('dialog');
+        dialog.className = 'sys-modal';
+        dialog.innerHTML = `<h2>${title}</h2>${content}<div class="sys-controls">${confirm ? '<button class="primary" data-confirm>Recommencer</button>' : ''}<button class="secondary" data-close>Fermer</button></div>`;
+        document.body.append(dialog);
+        dialog.addEventListener('close', () => dialog.remove(), { once: true });
+        dialog.querySelector<HTMLButtonElement>('[data-close]')!.onclick = () => dialog.close();
+        const accept = dialog.querySelector<HTMLButtonElement>('[data-confirm]');
+        if (accept) accept.onclick = () => { dialog.close(); confirm?.(); };
+        dialog.showModal();
+    }
+
+    private finish(values: Value[]) {
+        const { errors, hints, moves } = this.draft;
+        const score = errors === 0 && hints === 0 && moves <= this.options.level.budget ? 3 : errors <= 1 && hints <= 1 ? 2 : 1;
+        this.options.complete({ stars: score, moves });
+        this.options.tone('win');
+        this.detach();
+        const result = values.length ? fenced(values.map(v => `<span>${valueHTML(v)}</span>`).join(' ; '),'set') : '∅';
+        const root = this.options.render(`<section class="sys-result fn-result"><div class="result-seal">${values.length ? '✓' : '∅'}</div>
+            <h1>${values.length ? 'Équation résolue.' : 'Aucune solution réelle.'}</h1>${stars(score)}
+            <div class="sys-solution" role="math">S = ${result}</div>
+            <div class="sys-result-next"><button id="fn-next" class="primary">${escape(this.options.nextLabel)}</button></div>
+            <div class="sys-result-stats"><span><b>${moves}</b> transformations</span><span><b>${errors}</b> erreurs</span><span><b>${hints}</b> indices</span></div>
+            <div class="sys-result-links"><button id="fn-replay" class="secondary">↶ Rejouer</button><button id="fn-map" class="text-button">Retour</button></div></section>`);
+        root.querySelector<HTMLButtonElement>('#fn-next')!.onclick = this.options.next;
+        root.querySelector<HTMLButtonElement>('#fn-map')!.onclick = this.options.back;
+        root.querySelector<HTMLButtonElement>('#fn-replay')!.onclick = () => { this.draft = newSnapshot(this.options.level); this.history = [this.options.level.equation]; this.message = ''; this.start(); };
+        window.scrollTo(0,0);
+    }
+}

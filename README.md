@@ -7,7 +7,7 @@
 
 ## Contenu disponible
 
-72 niveaux d’équations fixes, 12 par monde, avec découverte, autonomie et transfert ; générateur reproductible pour chaque monde ; campagne progressive ; entraînement ciblé ; séries arcade de cinq équations avec chrono facultatif. Aucune contrainte de temps en campagne. La même campagne se poursuit avec **21 systèmes 2 × 2**, **21 systèmes 3 × 3**, puis **12 systèmes du second degré en x et y** : **9 mondes, 126 niveaux fixes et 378 étoiles**. Chaque niveau exige la réussite de tous les précédents, y compris entre mondes.
+72 niveaux d’équations fixes, 12 par monde, avec découverte, autonomie et transfert ; générateur reproductible pour chaque monde ; campagne progressive ; entraînement ciblé ; séries arcade de cinq équations avec chrono facultatif. Aucune contrainte de temps en campagne. La même campagne se poursuit avec **21 systèmes 2 × 2**, **21 systèmes 3 × 3**, **12 systèmes du second degré en x et y**, **12 équations exponentielles et logarithmiques** et **12 équations avec Lambert W**. La campagne compte **11 mondes, 150 niveaux fixes et 450 étoiles**. Chaque niveau exige la réussite de tous les précédents, y compris entre mondes.
 
 | Monde | Compétences et cas couverts |
 | --- | --- |
@@ -92,9 +92,15 @@ Les douze niveaux comprennent cercle-droite, parabole-droite, deux cercles, tang
 
 Le monde se débloque après tous les niveaux 3 × 3. Les manipulations et les résolutions de coordonnées sont sauvegardées par rejeu, y compris une équation du second degré encore en cours.
 
+### Exponentielles, logarithmes et Lambert W
+
+Le monde 10 commence par `2e^x = 3`. On peut appliquer directement ln aux deux membres et utiliser la loi du produit, ou diviser d’abord par 2. Les étapes suivantes font isoler des fonctions et des arguments affines, puis vérifier le domaine. Les résultats restent exacts et certains problèmes aboutissent à l’ensemble vide.
+
+Dans le monde 11, on met le produit sous la forme `u e^u = z`, on choisit les branches réelles admissibles, puis on isole x dans chaque cas. Pour `-1/e < z < 0`, une restriction éventuelle sur u décide si une branche doit être écartée. En `z = -1/e`, les deux branches coïncident et donnent un seul cas. Les comparaisons au minimum sont certifiées par des bornes rationnelles. Les solutions restent symboliques en W. [Référence NIST](https://dlmf.nist.gov/4.13)
+
 ### Laboratoire : des expériences inédites
 
-La campagne permet de rejouer librement les niveaux déjà débloqués. Le laboratoire sert à créer **de nouvelles équations et de nouveaux systèmes**, avec neuf cartes correspondant aux neuf mondes. Chaque carte respecte le déblocage de son monde en campagne.
+La campagne permet de rejouer librement les niveaux déjà débloqués. Le laboratoire sert à créer **de nouvelles équations et de nouveaux systèmes**, avec onze cartes correspondant aux onze mondes. Chaque carte respecte le déblocage de son monde en campagne.
 
 Les systèmes 2 × 2 et 3 × 3 varient les coefficients, les signes et les constantes rationnelles, y compris les cas sans solution ou avec une infinité de solutions. La méthode y est libre. Les intersections du second degré varient par translations, changements d’échelle et symétries : elles conservent des solutions exactes, avec zéro, un, deux ou quatre couples. La résolution utilise les gestes ordinaires et les mêmes identités manuelles.
 
@@ -140,7 +146,8 @@ BASE_PATH=/equation-breaker/ pnpm build
 - `src/levels/` : campagne et générateur à graines. Les résultats attendus de génération sont construits à partir des racines et contrôlés par le solveur.
 - `src/systems/` : moteur linéaire exact, expressions écrites conservant groupes et occurrences, 42 niveaux en deux mondes, gestes de termes et de ligne, molette, substitution multiple et sauvegardes.
 - `src/curves/` : 12 systèmes quadratiques, substitutions littérales, réduction à une inconnue et vérification exacte des couples.
-- `src/levels/progression.ts` : ordre commun des 126 niveaux, prérequis, étoiles et reprise.
+- `src/functions/` : transformations exactes dans les deux mondes de fonctions, domaines, branches réelles et reprise.
+- `src/levels/progression.ts` : ordre commun des 150 niveaux, prérequis, étoiles et reprise.
 - `src/gameplay/` : états, branches, validation, scores, indices, succès et sérialisation des événements.
 - `src/app/persistence.ts` : schéma versionné, validation, bornage, reprise par rejeu des événements ; sérialisation des opérandes exacts sans `bigint` brut.
 - `src/ui/` et `src/main.ts` : présentation, navigation interne sans dépendance aux réécritures du serveur, événements, audio facultatif.
@@ -177,6 +184,7 @@ pnpm qa:system-methods
 pnpm qa:curves
 pnpm qa:curve-gestures
 pnpm qa:laboratory
+pnpm qa:functions
 ```
 
 Les tests Vitest couvrent aussi les 42 systèmes linéaires et les 12 systèmes quadratiques résolus, les substitutions multiples, les combinaisons exactes et la reprise des nouveaux profils. Ils couvrent les cas mathématiques de référence, les 72 résolutions complètes, 1 800 niveaux générés résolus, 1 200 transformations d’équivalence, les opérations interdites, l’annulation et la reconstruction des branches sauvegardées. Le scénario navigateur utilise uniquement les boutons réels : aucune commande de résolution n’est exposée par l’application.
@@ -212,4 +220,4 @@ Le script de vérification publique compare les SHA-256 de chaque fichier servi 
 - Les essais mobiles utilisent les dimensions tactiles et le ralentissement CPU d’un navigateur de bureau. Ils ne remplacent pas une séance sur des appareils Android modestes et iOS réels.
 - Les identifiants de sélection sont des chemins dans l’AST. Une transformation efface la sélection et verrouille brièvement les entrées pour éviter les références périmées et les doubles applications.
 - Les identités proposées portent sur les expressions réelles de degré au plus 2, avec coefficients rationnels au départ. Les champs de racines sont bornés à 16 composantes pour préserver la réactivité. Les anciennes actions de factorisation globale et de discriminant restent lisibles uniquement pour rejouer les sauvegardes précédentes.
-- Les 126 niveaux constituent une campagne commune complète et finie ; davantage de séquences écrites, une révision espacée adaptative, le défi quotidien et un mode enseignant sont des évolutions distinctes, non annoncées comme présentes.
+- Les 150 niveaux constituent une campagne commune complète et finie ; davantage de séquences écrites, une révision espacée adaptative, le défi quotidien et un mode enseignant sont des évolutions distinctes, non annoncées comme présentes.

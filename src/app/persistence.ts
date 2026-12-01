@@ -1,3 +1,4 @@
+import { decodeFunctions, freshFunctions, type FunctionData } from '../functions/save';
 import { decodeCurves, freshCurves, type CurveData } from '../curves/save';
 import { eventJSON, eventRead } from '../gameplay/events';
 import { decodeSystems, freshSystems, type SystemsData } from '../systems/save';
@@ -10,6 +11,7 @@ import { format } from '../math/format';
 import { readRational, str } from '../math/rational';
 export const KEY = 'equation-breaker-v1';
 const SYSTEMS_KEY = 'equation-breaker-systems-v1';
+const FUNCTIONS_KEY='equation-breaker-functions-v1';
 const CURVES_KEY='equation-breaker-curves-v1';
 export interface Result {
     stars: number;
@@ -58,8 +60,9 @@ export interface Save {
     arcadeBest: number;
     systems: SystemsData;
     curves: CurveData;
+    functions: FunctionData;
 }
-export function fresh(): Save { return { version: 1, results: {}, prefs: { sound: false, motion: !matchReduced(), contrast: false, large: false, lite: false, timer: false, memberLabels: false, explainSteps: false, theme: 'mint' }, stats: { wins: 0, clean: 0, moves: 0, errors: 0, hints: 0, expanded: 0, combined: 0, none: 0, all: 0, products: 0, fractions: 0, quadratics: 0, fast: 0, skills: Array.from({ length: 6 }, () => ({ wins: 0, errors: 0, hints: 0, transfer: 0 })) }, active: null, systems: freshSystems(), curves:freshCurves(), arcadeBest: 0 }; }
+export function fresh(): Save { return { version: 1, results: {}, prefs: { sound: false, motion: !matchReduced(), contrast: false, large: false, lite: false, timer: false, memberLabels: false, explainSteps: false, theme: 'mint' }, stats: { wins: 0, clean: 0, moves: 0, errors: 0, hints: 0, expanded: 0, combined: 0, none: 0, all: 0, products: 0, fractions: 0, quadratics: 0, fast: 0, skills: Array.from({ length: 6 }, () => ({ wins: 0, errors: 0, hints: 0, transfer: 0 })) }, active: null, systems: freshSystems(), curves:freshCurves(), functions:freshFunctions(), arcadeBest: 0 }; }
 const matchReduced = () => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 const object = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const count = (v: unknown, max = 1e8): number => typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.min(max, Math.floor(v)) : 0;
@@ -91,6 +94,7 @@ export function decode(raw: string | null): Save { const s = fresh(); if (!raw)
     }
     s.systems = decodeSystems(v.systems);
     s.curves=decodeCurves(v.curves);
+    s.functions=decodeFunctions(v.functions);
     s.active = v.active ?? null;
     s.arcadeBest = count(v.arcadeBest);
     return s;
@@ -117,6 +121,7 @@ export function load(): {
     // Older cached releases do not know this mode and may rewrite the main save.
     if(raw&&!corrupted&&!Object.hasOwn(JSON.parse(raw),'systems')){try{decoded.systems=decodeSystems(JSON.parse(localStorage.getItem(SYSTEMS_KEY)||'null'));}catch{/* Keep a playable profile when the backup is unavailable. */}}
     if(raw&&!corrupted&&!Object.hasOwn(JSON.parse(raw),'curves')){try{decoded.curves=decodeCurves(JSON.parse(localStorage.getItem(CURVES_KEY)||'null'));}catch{}}
+    if(raw&&!corrupted&&!Object.hasOwn(JSON.parse(raw),'functions')){try{decoded.functions=decodeFunctions(JSON.parse(localStorage.getItem(FUNCTIONS_KEY)||'null'));}catch{}}
     return { save: decoded, warning: corrupted ? 'Sauvegarde illisible : une progression neuve a été chargée.' : '' };
 }
 catch {
@@ -125,6 +130,7 @@ catch {
 export function persist(s: Save): boolean { try {
     localStorage.setItem(KEY, JSON.stringify(s));
     try { localStorage.setItem(SYSTEMS_KEY, JSON.stringify(s.systems)); } catch { /* The primary save already contains the systems progression. */ }
+    try {localStorage.setItem(FUNCTIONS_KEY,JSON.stringify(s.functions));}catch{}
     try {localStorage.setItem(CURVES_KEY,JSON.stringify(s.curves));}catch{}
     return true;
 }

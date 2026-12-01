@@ -1,0 +1,74 @@
+import { add, mul, rat, type Rational } from '../math/rational';
+import { rng } from '../levels/generator';
+import { affine, exponential, type Affine, type Atom, type FunctionName, type Initial, type Region } from './engine';
+
+export const exponentialWorld = 9;
+export const lambertWorld = 10;
+export type FunctionWorld = typeof exponentialWorld | typeof lambertWorld;
+export type FunctionLevel = { id: string; world: FunctionWorld; index: number; title: string; equation: Initial; budget: number; seed?: number };
+const fn = (kind: FunctionName, a: number, b = 0): Atom => ({ kind, argument: affine(a, b) });
+const outer = (atom: Atom, right: Rational, factor = 1, offset = 0, power = 0, region?: Region): Initial =>
+    ({ kind: 'outer', atom, region, factor: rat(factor), offset: rat(offset), right: exponential(right, rat(power)) });
+const pair = (kind: FunctionName, a: number, b: number, c: number, d: number): Initial =>
+    ({ kind: 'pair', fn: kind, left: affine(a,b), right: affine(c,d) });
+const product = (a: number, b: number, c: number, d: number): Atom =>
+    ({ kind: 'product', linear: affine(a,b), exponent: affine(c,d) });
+
+const elementary: [string, Initial][] = [
+    ['Le premier logarithme', outer(fn('exp', 1), rat(3), 2)],
+    ['Le retour de l’exponentielle', outer(fn('ln', 1), rat(2))],
+    ['L’exposant décalé', outer(fn('exp', 2, -1), rat(8), 3, 7)],
+    ['Le domaine du logarithme', outer(fn('ln', 2, -3), rat(2), 5)],
+    ['Atteindre zéro', outer(fn('exp', 1), rat(0))],
+    ['Le logarithme peut être négatif', outer(fn('ln', -1, 4), rat(-2))],
+    ['Un membre droit négatif', outer(fn('exp', 2, 1), rat(3), 2, 5)],
+    ['Le facteur négatif', outer(fn('exp', -3, 2), rat(-8), -2)],
+    ['Deux exponentielles', pair('exp', 3, -1, 1, 4)],
+    ['Deux logarithmes', pair('ln', 1, 1, -2, 7)],
+    ['Un candidat hors domaine', pair('ln', 1, -3, 2, -5)],
+    ['Retrouver un rationnel', outer(fn('ln', 3, -2), rat(4), 2, 4)]
+];
+
+const lambert: [string, Initial][] = [
+    ['Le premier W', outer(product(1,0,1,0), rat(1))],
+    ['L’argument nul', outer(product(1,0,1,0), rat(0))],
+    ['Deux branches réelles', outer(product(1,0,1,0), rat(-1,4))],
+    ['Au point de jonction', outer(product(1,0,1,0), rat(-1),1,0,-1)],
+    ['Sous le minimum', outer(product(1,0,1,0), rat(-1,2))],
+    ['La branche principale seule', outer(product(2,-1,2,-1), rat(-1,4), 1, 0, 0, 'upper')],
+    ['Décaler l’exposant', outer(product(1,2,1,-1), rat(1))],
+    ['Changer l’échelle', outer(product(1,0,2,0), rat(-1,10))],
+    ['Un coefficient négatif', outer(product(1,0,-1,0), rat(1,5))],
+    ['Isoler le produit', outer(product(1,-1,1,-1), rat(5), 3, 2)],
+    ['Deux racines après réduction', outer(product(2,-1,4,1), rat(-1))],
+    ['La branche inférieure seule', outer(product(1,0,1,0), rat(-1,4), 1, 0, 0, 'lower')]
+];
+
+export const functionLevels: FunctionLevel[] = [
+    ...elementary.map(([title,equation], index) => ({ id: `w10-${index+1}`, world: exponentialWorld, index, title, equation, budget: 8 } as const)),
+    ...lambert.map(([title,equation], index) => ({ id: `w11-${index+1}`, world: lambertWorld, index, title, equation, budget: 12 } as const))
+];
+
+export function generatedFunction(world: FunctionWorld, seed: number): FunctionLevel {
+    const draw = rng(seed);
+    const levels = functionLevels.filter(level => level.world === world);
+    const base = levels[Math.floor(draw() * levels.length)];
+    const shift = Math.floor(draw() * 8) + 1;
+    const translated = (f: Affine): Affine => ({ ...f, b: add(f.b, mul(f.a, rat(shift))) });
+    const eq = base.equation;
+    let equation: Initial;
+    if (eq.kind === 'pair') equation = { ...eq, left: translated(eq.left), right: translated(eq.right) };
+    else {
+        const atom = eq.atom.kind === 'product'
+            ? { ...eq.atom, linear: translated(eq.atom.linear), exponent: translated(eq.atom.exponent) }
+            : { ...eq.atom, argument: translated(eq.atom.argument) };
+        equation = { ...eq, atom };
+    }
+    return { ...base, id: `fn1-${world}-${seed >>> 0}`, seed, equation };
+}
+
+export function getFunctionLevel(id: string): FunctionLevel | undefined {
+    const match = /^fn1-(9|10)-(0|[1-9]\d{0,9})$/.exec(id);
+    if (match && Number(match[2]) <= 0xffffffff) return generatedFunction(Number(match[1]) as FunctionWorld, Number(match[2]));
+    return functionLevels.find(level => level.id === id);
+}

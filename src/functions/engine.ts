@@ -1,0 +1,238 @@
+import { add, div, equal, mul, neg, one, rat, str, sub, zero, type Rational } from '../math/rational';
+
+export type Affine = { a: Rational; b: Rational };
+export const affine = (a: number, b = 0): Affine => ({ a: rat(a), b: rat(b) });
+export type Exponential = { q: Rational; r: Rational }; // q exp(r)
+export const exponential = (q: Rational, r = rat(0)): Exponential => ({ q, r: zero(q) ? rat(0) : r });
+export type Branch = '0' | '-1';
+export type Value =
+    | { kind: 'rational'; q: Rational }
+    | { kind: 'exp'; r: Rational }
+    | { kind: 'ln'; q: Rational }
+    | { kind: 'w'; z: Exponential; branch: Branch }
+    | { kind: 'add' | 'divide'; body: Value; q: Rational };
+export const rational = (q: Rational): Value => ({ kind: 'rational', q });
+const logarithm = (q: Rational): Value => one(q) ? rational(rat(0)) : { kind: 'ln', q };
+const expValue = (r: Rational): Value => zero(r) ? rational(rat(1)) : { kind: 'exp', r };
+const minus = (value: Value, q: Rational): Value => value.kind === 'rational'
+    ? rational(sub(value.q, q)) : zero(q) ? value : { kind: 'add', body: value, q: neg(q) };
+const quotient = (value: Value, q: Rational): Value => value.kind === 'rational'
+    ? rational(div(value.q, q)) : one(q) ? value : { kind: 'divide', body: value, q };
+
+export type FunctionName = 'exp' | 'ln';
+export type Atom =
+    | { kind: FunctionName; argument: Affine }
+    | { kind: 'product'; linear: Affine; exponent: Affine };
+export type Region = 'lower' | 'upper';
+type Outer = { kind: 'outer'; region?: Region; atom: Atom; factor: Rational; offset: Rational; right: Exponential };
+type Pair = { kind: 'pair'; fn: FunctionName; left: Affine; right: Affine };
+type Arguments = { kind: 'arguments'; left: Affine; right: Affine; domain?: Affine[] };
+type Linear = { kind: 'linear'; left: Affine; right: Value; domain?: Affine[]; rejection?: string };
+type LogDifference = { kind: 'log-difference'; left: Affine; factor: Rational; right: Rational };
+type Lambert = { kind: 'lambert'; region?: Region; u: Affine; z: Exponential };
+type Cases = { kind: 'cases'; lines: Linear[]; active: number; completed: number[]; branches: Branch[]; region?: Region; u: Affine };
+type Impossible = { kind: 'impossible'; reason: string };
+export type State = Outer | Pair | Arguments | Linear | LogDifference | Lambert | Cases | Impossible;
+export type Initial = Outer | Pair;
+export type Action = 'transpose' | 'divide' | 'ln' | 'exp' | 'normalize'
+    | 'move-log' | 'gather' | 'empty' | 'branches-0' | 'branches--1' | 'branches-both'
+    | 'case-0' | 'case-1' | 'confirm';
+
+function fail(message: string): never { throw Error(message); }
+const logRange = 'Le logarithme réel impose un argument strictement positif.';
+const expRange = 'Une exponentielle est toujours strictement positive.';
+const lambertRange = 'Le minimum de u ↦ u eᵘ est −1/e, atteint en u = −1.';
+export const terminal = (line: Linear) => one(line.left.a) && zero(line.left.b);
+
+function compare(a: Rational, b: Rational): number {
+    const difference = a.n * b.d - b.n * a.d;
+    return difference < 0n ? -1 : difference > 0n ? 1 : 0;
+}
+
+/** Compare a negative q exp(r) with −exp(−1) using rational bounds. */
+export function compareLambertMinimum(z: Exponential): number {
+    if (z.q.n >= 0n) return 1;
+    const t = add(z.r, rat(1));
+    if (zero(t)) return compare(z.q, rat(-1));
+    const positive = t.n > 0n;
+    const x = positive ? t : neg(t);
+    const target = positive ? div(rat(-1), z.q) : neg(z.q);
+    let sum = rat(1);
+    let term = rat(1);
+    // For x ≥ 0, the Taylor partial sum is a lower bound. After the
+    // next term, all subsequent ratios are bounded by x / (n + 2).
+    for (let n = 0; n < 128; n++) {
+        const lower = compare(sum, target);
+        if (lower >= 0) return positive ? -1 : 1;
+        const next = div(mul(term, x), rat(n + 1));
+        const ratio = div(x, rat(n + 2));
+        if (compare(ratio, rat(1)) < 0) {
+            const upper = add(sum, div(next, sub(rat(1), ratio)));
+            if (compare(upper, target) <= 0) return positive ? 1 : -1;
+        }
+        term = next;
+        sum = add(sum, term);
+    }
+    return fail('La comparaison exacte dépasse les limites de cet exercice.');
+}
+
+export function realBranches(z: Exponential, region?: Region): Branch[] {
+    const comparison = compareLambertMinimum(z);
+    if (comparison < 0) return [];
+    if (region === 'lower') return z.q.n < 0n ? ['-1'] : [];
+    if (region === 'upper') return ['0'];
+    return comparison > 0 && z.q.n < 0n ? ['-1', '0'] : ['0'];
+}
+
+function wValue(z: Exponential, branch: Branch): Value {
+    if (zero(z.q)) return rational(rat(0));
+    if (equal(z.q, rat(-1)) && equal(z.r, rat(-1))) return rational(rat(-1));
+    if (one(z.q) && one(z.r)) return rational(rat(1));
+    return { kind: 'w', z, branch };
+}
+
+export function lambertSubstitution(atom: Extract<Atom, {kind: 'product'}>) {
+    const p = div(atom.exponent.a, atom.linear.a);
+    const u = { a: atom.exponent.a, b: mul(p, atom.linear.b) };
+    return { p, u, shift: sub(atom.exponent.b, u.b) };
+}
+
+function linearStep(line: Linear, action: Action): Linear {
+    if (action === 'transpose' && !zero(line.left.b))
+        return { ...line, left: { ...line.left, b: rat(0) }, right: minus(line.right, line.left.b) };
+    if (action === 'divide' && !one(line.left.a))
+        return { ...line, left: { a: rat(1), b: div(line.left.b, line.left.a) }, right: quotient(line.right, line.left.a) };
+    return fail('Cette opération ne s’applique pas à l’écriture actuelle.');
+}
+
+function invert(state: Outer, action: 'ln' | 'exp'): State {
+    if (state.atom.kind === 'product') return fail('Prépare le produit u eᵘ pour utiliser Lambert W.');
+    if (!zero(state.offset)) return fail('Déplace d’abord le terme ajouté à la fonction.');
+    if (state.atom.kind === 'exp' && action === 'ln') {
+        if (state.right.q.n * state.factor.n <= 0n) return fail(expRange);
+        if (!one(state.factor)) {
+            if (state.factor.n < 0n) return fail('Divise d’abord par le coefficient négatif.');
+            return { kind: 'log-difference', left: state.atom.argument, factor: state.factor, right: state.right.q };
+        }
+        return { kind: 'linear', left: state.atom.argument, right: logarithm(state.right.q) };
+    }
+    if (state.atom.kind === 'ln' && action === 'exp') {
+        if (!one(state.factor)) return fail('Isole d’abord le logarithme.');
+        return { kind: 'linear', left: state.atom.argument, right: expValue(state.right.q), domain: [state.atom.argument] };
+    }
+    return fail(state.atom.kind === 'ln' ? 'L’exponentielle est la réciproque de ln.' : 'Le logarithme est la réciproque de l’exponentielle.');
+}
+
+export function apply(state: State, action: Action): State {
+    switch (state.kind) {
+        case 'outer': {
+            if (action === 'transpose' && !zero(state.offset)) {
+                if (!zero(state.right.r)) return fail('Isole d’abord le produit.');
+                return { ...state, offset: rat(0), right: exponential(sub(state.right.q, state.offset)) };
+            }
+            if (action === 'divide' && !one(state.factor))
+                return { ...state, factor: rat(1), offset: div(state.offset, state.factor), right: exponential(div(state.right.q, state.factor), state.right.r) };
+            if (action === 'ln' || action === 'exp') return invert(state, action);
+            if (action === 'empty' && state.atom.kind === 'exp' && zero(state.offset) && one(state.factor) && state.right.q.n <= 0n)
+                return { kind: 'impossible', reason: expRange };
+            if (action === 'normalize' && state.atom.kind === 'product' && zero(state.offset) && one(state.factor)) {
+                const { p, u, shift } = lambertSubstitution(state.atom);
+                return {
+                    kind: 'lambert', region: state.region, u,
+                    z: exponential(mul(p, state.right.q), sub(state.right.r, shift))
+                };
+            }
+            break;
+        }
+        case 'pair':
+            if (state.fn === 'exp' ? action === 'ln' : action === 'exp')
+                return { kind: 'arguments', left: state.left, right: state.right,
+                    domain: state.fn === 'ln' ? [state.left, state.right] : undefined };
+            break;
+        case 'arguments':
+            if (action === 'gather') {
+                const a = sub(state.left.a, state.right.a);
+                const candidate = div(sub(state.right.b, state.left.b), a);
+                return { kind: 'linear', left: { a, b: state.left.b }, right: rational(state.right.b),
+                    domain: state.domain, rejection: state.domain?.some(f => add(mul(f.a, candidate), f.b).n <= 0n) ? logRange : undefined };
+            }
+            break;
+        case 'log-difference':
+            if (action === 'move-log')
+                return { kind: 'linear', left: state.left, right: logarithm(div(state.right, state.factor)) };
+            break;
+        case 'linear':
+            if (action === 'empty' && terminal(state) && state.rejection)
+                return { kind: 'impossible', reason: state.rejection };
+            return linearStep(state, action);
+        case 'lambert': {
+            const atMinimum = equal(state.z.q, rat(-1)) && equal(state.z.r, rat(-1));
+            const branches = realBranches(state.z, state.region);
+            if (!branches.length && action === 'empty') return { kind: 'impossible', reason: compareLambertMinimum(state.z) < 0 ? lambertRange : 'Sur u ≤ −1, le produit u eᵘ est strictement négatif.' };
+            const chosen: Branch[] = action === 'branches-both' ? ['-1', '0'] : action === 'branches-0' ? ['0'] : action === 'branches--1' ? ['-1'] : [];
+            if (chosen.length && !atMinimum && chosen.join() !== branches.join())
+                return fail('Compare z à −1/e et à 0, puis vérifie la restriction éventuelle sur u.');
+            if (chosen.length) {
+                const distinct = atMinimum ? [chosen.at(-1)!] : branches;
+                return { kind: 'cases', lines: distinct.map(branch => ({ kind: 'linear', left: state.u, right: wValue(state.z, branch) })),
+                    active: 0, completed: [], branches: distinct, region: state.region, u: state.u };
+            }
+            break;
+        }
+        case 'cases': {
+            if (action === 'case-0' || action === 'case-1') {
+                const index = Number(action.at(-1));
+                if (state.lines[index]) return { ...state, active: index };
+            }
+            if (action === 'confirm') {
+                if (!terminal(state.lines[state.active])) return fail('Isole x dans ce cas.');
+                if (state.completed.includes(state.active)) return fail('Ce cas est déjà validé.');
+                const completed = [...state.completed, state.active];
+                const next = state.lines.findIndex((_, i) => !completed.includes(i));
+                return { ...state, completed, active: next < 0 ? state.active : next };
+            }
+            if (!state.completed.includes(state.active))
+                return { ...state, lines: state.lines.map((line, i) => i === state.active ? linearStep(line, action) : line) };
+            break;
+        }
+    }
+    return fail('Cette opération ne s’applique pas à l’écriture actuelle.');
+}
+
+export function solution(state: State): Value[] | null {
+    if (state.kind === 'impossible') return [];
+    if (state.kind === 'linear' && terminal(state) && !state.rejection) return [state.right];
+    if (state.kind === 'cases' && state.completed.length === state.lines.length) return state.lines.map(line => line.right);
+    return null;
+}
+
+export function hint(state: State): string {
+    switch (state.kind) {
+        case 'outer':
+            if (!zero(state.offset)) return 'Déplace la constante ajoutée dans le membre droit.';
+            if (!one(state.factor)) return state.atom.kind === 'exp' && state.factor.n > 0n && state.right.q.n > 0n
+                ? 'Tu peux appliquer ln aux deux membres ou commencer par diviser par le coefficient.'
+                : 'Divise les deux membres par le coefficient.';
+            if (state.atom.kind === 'ln') return 'Applique l’exponentielle aux deux membres.';
+            if (state.atom.kind === 'exp') return state.right.q.n <= 0n ? expRange : 'Applique ln aux deux membres.';
+            return 'Pose u pour faire apparaître le même argument dans le facteur et l’exposant.';
+        case 'pair': return 'Applique la fonction réciproque aux deux membres et garde le domaine.';
+        case 'arguments': return 'Regroupe les termes en x dans le membre gauche.';
+        case 'log-difference': return 'Déplace ln du coefficient. Utilise ln(A) − ln(B) = ln(A/B).';
+        case 'lambert': return state.region ? 'W₀ donne u ≥ −1 et W₋₁ donne u ≤ −1. Tiens compte de la restriction affichée.' : 'En dessous de −1/e, aucun antécédent réel. Entre −1/e et 0 strictement, deux branches. Aux autres valeurs admissibles, W₀ suffit.';
+        case 'cases': return hint(state.lines[state.active]);
+        case 'linear':
+            if (!zero(state.left.b)) return 'Déplace le terme constant dans le membre droit.';
+            if (!one(state.left.a)) return 'Divise les deux membres par le coefficient de x.';
+            return state.rejection ? 'Vérifie si la valeur obtenue respecte l’ensemble de définition.' : 'Tu peux valider cette valeur exacte.';
+        case 'impossible': return state.reason;
+    }
+}
+
+export function domainText(domain: Affine[]): string {
+    const bounds = domain.map(f => ({ value: div(neg(f.b), f.a), lower: f.a.n > 0n }));
+    const lower = bounds.filter(b => b.lower).map(b => b.value).sort(compare).at(-1);
+    const upper = bounds.filter(b => !b.lower).map(b => b.value).sort(compare)[0];
+    if (lower && upper) return compare(lower, upper) < 0 ? `${str(lower)} < x < ${str(upper)}` : '∅';
+    return lower ? `x > ${str(lower)}` : upper ? `x < ${str(upper)}` : 'ℝ';
+}
