@@ -1,7 +1,7 @@
-import { neg, one, rat, str, zero, type Rational } from '../math/rational';
+import { equal, neg, one, rat, str, zero, type Rational } from '../math/rational';
 import { c } from '../math/ast';
 import { math, fenced } from '../ui/math';
-import { lambertSubstitution, type Affine, type ArgumentMove, type Atom, type Exponential, type FunctionName, type Region, type State, type Value } from './engine';
+import { lambertExponent, lambertSubstitution, type Affine, type ArgumentMove, type Exponential, type FunctionName, type Region, type State, type Value } from './engine';
 const qmath = (q: Rational) => math(c(q));
 const abs = (q: Rational) => q.n < 0n ? neg(q) : q;
 const frac = (top: string, bottom: string) => `<span class="fraction"><span>${top}</span><span>${bottom}</span></span>`;
@@ -14,8 +14,17 @@ export function affineHTML(f: Affine): string {
     return !zero(f.a) ? `${mx}${one(abs(f.a)) ? '' : qmath(abs(f.a))}<i>x</i>${signed(f.b,qmath(abs(f.b)))}` : qmath(f.b);
 }
 const functionHTML = (fn: FunctionName, f: Affine) => fn === 'ln' ? ln(affineHTML(f)) : ePower(affineHTML(f));
-const productHTML = (atom: Atom) => atom.kind !== 'product' ? functionHTML(atom.kind, atom.argument)
-    : (zero(atom.linear.b) && one(atom.linear.a) ? '<i>x</i>' : fenced(affineHTML(atom.linear))) + ePower(affineHTML(atom.exponent));
+const factorHTML = (f: Affine) => zero(f.b) && one(f.a) ? '<i>x</i>' : fenced(affineHTML(f));
+const multiplication = '<span class="term-operator">×</span>';
+function productHTML(factor: Affine, exponent: Affine, selectable: boolean): string {
+    const linear = factorHTML(factor);
+    const power = affineHTML(exponent);
+    const pick = (part: 'factor' | 'exponent', body: string, label: string) =>
+        `<button type="button" class="fn-part-pick" data-fn-lambert-part="${part}" aria-pressed="false" aria-label="${label}">${body}</button>`;
+    return (selectable ? pick('factor', linear, 'Sélectionner le facteur') : linear) + ePower(selectable
+        ? pick('exponent', power, 'Sélectionner l’exposant')
+        : power);
+}
 export function exponentialHTML(value: Exponential): string {
     const {q,r} = value;
     if (zero(q) || zero(r)) return qmath(q);
@@ -32,9 +41,9 @@ export function valueHTML(value: Value): string {
         case 'divide': return (value.q.n < 0n ? '−' : '') + frac(valueHTML(value.body),qmath(abs(value.q)));
     }
 }
-type Grip = 'divide' | 'transpose' | 'move-log';
+type Grip = 'divide' | 'transpose' | 'move-log' | 'move-lambert-scalar' | 'move-lambert-exponential';
 const grip = (action: Grip, html: string, interactive: boolean, sign = '') => interactive
-    ? `<button type="button" class="fn-grip" data-fn-grip="${action}" data-fn-sign="${sign}" title="${action === 'divide' ? 'Diviser les deux membres' : 'Déplacer le terme'}">${html}</button>`
+    ? `<button type="button" class="fn-grip" data-fn-grip="${action}" data-fn-sign="${sign}" title="${action === 'divide' || action.startsWith('move-lambert-') ? 'Diviser les deux membres' : 'Déplacer le terme'}">${html}</button>`
     : html;
 
 function argumentMember(f: Affine, side: 'left' | 'right'): string {
@@ -62,7 +71,11 @@ export function equationHTML(state: State, interactive = false): [string, string
     if (state.kind === 'outer') {
         const { factor, atom, offset } = state;
         const coefficient = one(abs(factor)) ? (factor.n < 0n ? '−' : '') : qmath(factor);
-        return [(coefficient ? grip('divide', coefficient, interactive) : '') + productHTML(atom) + signed(offset,grip('transpose', qmath(abs(offset)), interactive, offset.n < 0n ? '−' : '+')), exponentialHTML(state.right)];
+        const body = atom.kind === 'product' ? productHTML(atom.linear, atom.exponent, interactive && !!lambertExponent(state))
+            : functionHTML(atom.kind, atom.argument);
+        if (atom.kind === 'product' && equal(factor, rat(-1)) && offset.n > 0n)
+            return [grip('transpose', qmath(offset), interactive, '+') + signed(factor, body), exponentialHTML(state.right)];
+        return [(coefficient ? grip('divide', coefficient, interactive) : '') + body + signed(offset,grip('transpose', qmath(abs(offset)), interactive, offset.n < 0n ? '−' : '+')), exponentialHTML(state.right)];
     }
     if (state.kind === 'pair') return [functionHTML(state.fn, state.left), functionHTML(state.fn, state.right)];
     if (state.kind === 'arguments') return interactive
@@ -70,7 +83,15 @@ export function equationHTML(state: State, interactive = false): [string, string
         : [affineHTML(state.left), affineHTML(state.right)];
     if (state.kind === 'linear') return [isolatedLeft(state.left, interactive), valueHTML(state.right)];
     if (state.kind === 'log-difference') return [affineHTML(state.left) + signed(rat(1), grip('move-log', ln(qmath(state.factor)), interactive, '+')), ln(qmath(state.right))];
-    if (state.kind === 'lambert') return ['<i>u</i>' + ePower('<i>u</i>'), exponentialHTML(state.z)];
+    if (state.kind === 'lambert-exponent' || state.kind === 'lambert-factors') {
+        const scalar = one(state.factor) ? '' : `<span class="fn-factor-transfer">${grip('move-lambert-scalar', qmath(state.factor),
+            interactive && state.kind === 'lambert-factors')}${multiplication}</span>`;
+        const exponent = state.kind === 'lambert-exponent' ? state.exponent : state.u;
+        const extra = state.kind === 'lambert-factors' && !zero(state.shift)
+            ? `<span class="fn-factor-transfer">${multiplication}${grip('move-lambert-exponential', ePower(qmath(state.shift)), interactive)}</span>` : '';
+        return [scalar + productHTML(state.u, exponent, interactive && state.kind === 'lambert-exponent') + extra, exponentialHTML(state.right)];
+    }
+    if (state.kind === 'lambert') return [productHTML(state.u, state.u, false), exponentialHTML(state.z)];
     return null;
 }
 export function restrictionHTML(region: Region, affine?: Affine): string {

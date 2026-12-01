@@ -115,10 +115,21 @@ try {
     assert.equal(await equation(), 'xex=1');
     assert.equal(await page.locator('[data-fn-action="normalize"]').count(),0);
     assert.match(await page.locator('.fn-actions').innerText(),/valeurs réelles de x/);
+    await click('branches-both');
+    assert.match(await page.locator('.sys-feedback').innerText(),/Compare le nombre à droite/);
     await click('branches-0');
     assert.match(await equation(),/^x=W/);
     await check();
     assert.match((await result().innerText()).replace(/\s/g,''),/W0\(1\)/);
+    await map();
+
+    await open('w11-2');
+    assert.equal(await equation(), '2xex=3');
+    await drag('divide', true);
+    assert.match(await equation(),/^xex=/);
+    await click('branches-0');
+    await check();
+    assert.match(await result().innerText(),/W/);
     await map();
 
     await open('w11-3');
@@ -127,25 +138,32 @@ try {
     await click('branches-both');
     assert.equal(await page.locator('.branches button').count(),2);
     if (!process.env.QA_URL) await page.screenshot({path:'test-results/functions-branches-320.png',fullPage:true});
-    await check();
-    await check();
+    for (let i=0;i<2;i++) {
+        await click('transpose');
+        await check();
+    }
     assert.match(await result().innerText(),/W/);
     await map();
     await open('w11-4');
     await click('branches-both');
     assert.equal(await page.locator('.branches button').count(),1);
+    await click('transpose');
+    await click('divide');
     await check();
-    assert.match(await result().innerText(),/−1/);
+    assert.equal((await result().innerText()).replace(/\s/g,''),'S={0}');
     await map();
     await open('w11-5');
+    assert.equal(await equation(),'5−xex=7');
+    await drag('transpose', true);
+    await click('divide');
+    assert.equal(await equation(),'xex=−2');
     await click('empty');
     await check();
     assert.equal(await result().innerText(),'S = ∅');
     await map();
     await open('w11-6');
-    await click('normalize');
-    assert.match(await page.locator('.fn-domain').innerText(),/Pour retrouver x, utilise u = 2x/);
-    assert.match(await page.locator('.fn-actions').innerText(),/valeurs réelles de u/);
+    assert.match(await page.locator('.fn-domain').innerText(),/2x.*≥ −1/);
+    assert.match(await page.locator('.fn-actions').innerText(),/valeurs réelles de 2x/);
     await click('branches-both');
     assert.match(await page.locator('.sys-feedback').innerText(),/restriction affichée/);
     await click('branches-0');
@@ -154,8 +172,46 @@ try {
     await check();
     assert.match(await result().innerText(),/W/);
     await map();
+
+    await open('w11-7');
+    const pick = part => page.locator(`[data-fn-lambert-part="${part}"]`).tap();
+    assert.equal(await page.locator('[data-fn-action="split-lambert-exponent"]').count(),0);
+    await pick('factor');
+    assert.match(await page.locator('.fn-actions').innerText(),/Touche l’exposant/);
+    await pick('exponent');
+    assert.match(await page.locator('[data-fn-action="split-lambert-exponent"]').innerText(),/Faire apparaître x\s*\+\s*2/);
+    await click('split-lambert-exponent');
+    assert.match(await equation(),/ex\+2×e−3=1$/);
+    await page.locator('#fn-undo').click();
+    await pick('exponent');
+    await click('split-lambert-exponent');
+    await page.reload();
+    await page.locator('#fn-resume').click();
+    await drag('move-lambert-exponential', true, '÷');
+    assert.match(await equation(),/ex\+2=e3$/);
+    await click('branches-0');
+    await click('transpose');
+    await check();
+    assert.match(await result().innerText(),/W/);
+    await map();
+
+    await open('w11-8');
+    const scale = page.locator('[data-fn-scale-factor]');
+    await scale.locator('input').press('ArrowRight');
+    assert.equal(await scale.locator('output').innerText(),'2');
+    await scale.locator('button[type="submit"]').tap();
+    assert.equal(await page.locator('[data-fn-grip="move-lambert-scalar"]').count(),1);
+    await drag('move-lambert-scalar', true, '÷');
+    await click('branches-both');
+    for (let i=0;i<2;i++) {
+        await click('divide');
+        await check();
+    }
+    assert.match(await result().innerText(),/W/);
+    await map();
     await open('w11-12');
     await click('branches--1');
+    await click('transpose');
     await check();
     assert.match(await result().innerText(),/W−1/);
     await page.locator('#fn-next').click();

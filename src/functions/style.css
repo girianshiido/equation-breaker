@@ -14,11 +14,23 @@
     min-height: 40px; min-width: 20px; touch-action: none; cursor: grab; border-radius: 5px;
 }
 .fn-game .fn-grip:hover, .fn-game .fn-grip:focus-visible { background: #98e3cf23; }
-.fn-movable-term.fn-term-lifted { opacity: 0; }
+.fn-term-lifted { opacity: 0; }
+.fn-part-pick {
+    display: inline-flex; align-items: center; position: relative; border: 0; padding: 0;
+    background: transparent; color: inherit; font: inherit; border-radius: 5px; cursor: pointer;
+    touch-action: manipulation;
+}
+.fn-part-pick::before { content: ''; position: absolute; inset: -7px -3px; border-radius: inherit; }
+.fn-part-pick[aria-pressed=true], .fn-part-pick:hover { background: #98e3cf23; }
+.fn-part-pick[aria-pressed=true] { box-shadow: 0 0 0 2px #8ce2cb80; }
 .fn-formula .term-operator { display: inline-block; margin: 0 .24em; color: #9abfc9; }
 .fn-domain { color: #b6d2d7; text-align: center; font: 500 15px var(--math-font); }
-.fn-domain-gap { margin-left: 1.15em; }
 .fn-actions { gap: 7px; }
+.fn-scale-control { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; width: 100%; }
+.fn-scale-control p { flex: 1 0 100%; }
+.fn-scale-control label { flex: 1 1 130px; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.fn-scale-control label span { min-width: 2.8em; font-family: var(--math-font); white-space: nowrap; }
+.fn-scale-control input { min-width: 0; width: 100%; min-height: 36px; accent-color: #8ce2cb; }
 .fn-history { padding-left: 1.3em; }
 .fn-history li { margin-bottom: 12px; }
 .fn-history .fn-formula { font-size: 19px; }

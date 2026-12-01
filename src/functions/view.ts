@@ -1,8 +1,8 @@
 import { escape } from '../math/format';
-import { one, str, zero } from '../math/rational';
+import { div, one, rat, str, zero, type Rational } from '../math/rational';
 import { fenced } from '../ui/math';
 import type { Cue } from '../ui/sound';
-import { apply, argumentCandidate, argumentDivisor, canApplyLambertInX, domainText, hint, isArgumentMove, solution, terminal, type Action, type State, type Value } from './engine';
+import { apply, argumentCandidate, argumentDivisor, domainText, hint, isArgumentMove, lambertExponent, lambertProductArgument, solution, terminal, type Action, type Affine, type State, type Value } from './engine';
 import { affineHTML, equationHTML, initialRestriction, restrictionHTML, valueHTML } from './render';
 import { countsAsMove, newSnapshot, replay, type FunctionSnapshot, type FunctionResult } from './save';
 import { lambertWorld, type FunctionLevel } from './levels';
@@ -24,26 +24,46 @@ const btn = (action: Action, label: string, css = 'action') => `<button type="bu
 const operand = (s: string) => s.startsWith('-') ? `(−${s.slice(1)})` : s;
 const reject = () => btn('empty', 'Rejeter la valeur hors du domaine', 'action special');
 const tick = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>';
-const branchControls = (variable: 'x' | 'u') => `<p class="selection-help">Quelles branches de W donnent les valeurs réelles de <i>${variable}</i> ?</p>`
+const branchControls = (argument: Affine) => `<p class="selection-help">Quelles branches de W donnent les valeurs réelles de ${affineHTML(argument)} ?</p>`
     + btn('branches-0', `${branchHTML('0')} seule`)
     + btn('branches--1', `${branchHTML('-1')} seule`)
     + btn('branches-both', `${branchHTML('0')} et ${branchHTML('-1')}`)
     + btn('empty', 'Aucune solution réelle');
+type LambertPart = 'factor' | 'exponent';
 
 function expression(state: State, interactive = false): string {
     const eq = equationHTML(state, interactive);
     return eq ? `<span class="fn-formula" role="group" aria-label="Équation"><span>${eq[0]}</span><span class="fn-equal">=</span><span>${eq[1]}</span></span>` : 'S = ∅';
 }
 
-function controls(state: State): string {
+function scaleControl(multiplier: Rational): string {
+    const extent = Math.max(8, Math.abs(Number(multiplier.n)), Number(multiplier.d));
+    return `<form class="fn-scale-control" data-fn-scale-factor data-denominator="${multiplier.d}">
+        <p class="selection-help">Ajuste le facteur pour qu’il ait le même coefficient de <i>x</i> que l’exposant.</p>
+        <label><span>× <output>1</output></span>
+        <input type="range" min="${-extent}" max="${extent}" step="1" value="${multiplier.d}" aria-label="Multiplicateur du facteur" aria-valuetext="1"></label>
+        <button type="submit" class="action special">Ajuster le facteur</button>
+    </form>`;
+}
+
+function controls(state: State, selection: ReadonlySet<LambertPart>): string {
+    const preparation = lambertExponent(state);
+    if (preparation) {
+        if (selection.has('exponent')) return btn('split-lambert-exponent',
+            `Faire apparaître ${affineHTML(preparation.u)} dans l’exposant`, 'action special');
+        return `<p class="selection-help">${selection.has('factor') ? 'Touche l’exposant pour y faire apparaître ce facteur.'
+            : 'Touche l’exposant pour le réécrire.'}</p>`;
+    }
     if (state.kind === 'outer') {
-        if (canApplyLambertInX(state)) return branchControls('x');
+        const argument = lambertProductArgument(state);
+        if (argument) return branchControls(argument);
         const operations = [
             !zero(state.offset) ? btn('transpose', 'Déplacer la constante') : '',
             !one(state.factor) ? btn('divide', `Diviser par ${operand(str(state.factor))}`) : ''
         ];
-        if (state.atom.kind === 'product') operations.push(btn('normalize', 'Poser u et former u eᵘ', 'action special'));
-        else {
+        if (state.atom.kind === 'product') {
+            if (one(state.factor) && zero(state.offset)) return scaleControl(div(state.atom.exponent.a, state.atom.linear.a));
+        } else {
             operations.push(btn(state.atom.kind === 'ln' ? 'exp' : 'ln',
                 state.atom.kind === 'ln' ? 'Appliquer exp aux deux membres' : 'Appliquer ln aux deux membres', 'action special'));
             if (state.atom.kind === 'exp' && zero(state.offset) && one(state.factor) && state.right.q.n <= 0n)
@@ -66,8 +86,10 @@ function controls(state: State): string {
         !one(state.left.a) ? btn('divide', `Diviser par ${operand(str(state.left.a))}`) : '',
         terminal(state) && state.domain ? reject() : ''
     ].join('') || '<p class="selection-help">Vérifie la valeur obtenue, puis touche la coche.</p>';
-    if (state.kind === 'lambert') return branchControls('u');
-    if (state.kind === 'cases') return state.completed.includes(state.active) ? '<p class="selection-help">Ce cas est validé.</p>' : controls(state.lines[state.active]);
+    if (state.kind === 'lambert-factors')
+        return '<p class="selection-help">Glisse les facteurs constants de l’autre côté du signe égal.</p>';
+    if (state.kind === 'lambert') return branchControls(state.u);
+    if (state.kind === 'cases') return state.completed.includes(state.active) ? '<p class="selection-help">Ce cas est validé.</p>' : controls(state.lines[state.active], selection);
     return '<p class="selection-help">Valide l’ensemble vide avec la coche.</p>';
 }
 
@@ -79,8 +101,8 @@ function note(state: State): string {
     if (state.kind === 'pair' && state.fn === 'ln') return `Domaine : ${escape(domainText([state.left, state.right]).replaceAll('-', '−'))}`;
     if ((state.kind === 'linear' || state.kind === 'arguments') && state.domain)
         return `Domaine : ${escape(domainText(state.domain).replaceAll('-', '−'))}`;
-    if (state.kind === 'lambert') return `Pour retrouver <i>x</i>, utilise <i>u</i> = ${affineHTML(state.u)}${state.region ? `<span class="fn-domain-gap">${restrictionHTML(state.region)}</span>` : ''}`;
-    if (state.kind === 'cases' && state.region) return restrictionHTML(state.region, state.u);
+    if ((state.kind === 'lambert' || state.kind === 'lambert-exponent' || state.kind === 'lambert-factors' || state.kind === 'cases') && state.region)
+        return restrictionHTML(state.region, state.u);
     if (state.kind === 'impossible') return state.reason;
     return '';
 }
@@ -90,18 +112,16 @@ function explanation(before: State, after: State, action: Action): string {
         ? 'Le logarithme d’un produit positif donne ln(a eᵘ) = ln(a) + u.'
         : 'On applique ln aux deux membres positifs. Pour tout u réel, ln(eᵘ) = u.';
     if (action === 'exp') return 'On applique exp aux deux membres. Pour A > 0, eˡⁿ⁽ᴬ⁾ = A.';
-    if (action === 'normalize' && before.kind === 'outer' && after.kind === 'lambert')
-        return 'On exprime u en fonction de x. Une fois le produit écrit sous la forme u eᵘ, on trouve u avec W, puis on retrouve x.';
+    if (action.startsWith('lambert-scale:')) return 'Le facteur a été agrandi ou réduit. Son inverse devant le produit préserve l’égalité.';
+    if (action === 'split-lambert-exponent') return 'La somme dans l’exposant devient un produit de deux exponentielles.';
     if (action === 'move-log') return 'On soustrait le même logarithme aux deux membres et on utilise ln(A) − ln(B) = ln(A/B).';
-    if (action === 'divide') return 'Les deux membres sont divisés par le même nombre non nul.';
+    if (action === 'divide' || action.startsWith('move-lambert-')) return 'Les deux membres sont divisés par le même nombre non nul.';
     if (action === 'transpose' || isArgumentMove(action)) return 'On ajoute le même opposé aux deux membres, puis on réduit.';
     if (action.startsWith('branches-') && after.kind === 'cases') {
         const argument = before.kind === 'lambert' ? before.z : before.kind === 'outer' ? before.right : null;
-        const variable = before.kind === 'lambert' ? 'u' : 'x';
         if (argument?.q.n === -1n && argument.q.d === 1n && argument.r.n === -1n && argument.r.d === 1n)
-            return `En −1/e, les deux branches donnent ${variable} = −1. Un seul cas suffit.`;
-        return variable === 'u' ? 'Chaque branche retenue donne une valeur de u. Isole x et valide chaque cas.'
-            : 'Chaque branche retenue donne directement une valeur de x. Valide chaque cas.';
+            return 'En −1/e, les deux branches donnent la même valeur. Un seul cas suffit.';
+        return 'Isole x si nécessaire, puis valide chaque cas.';
     }
     if (after.kind === 'impossible') return after.reason;
     return '';
@@ -114,10 +134,12 @@ export class FunctionGame {
     private history: State[];
     private draft: FunctionSnapshot;
     private message = '';
+    private lambertSelection = new Set<LambertPart>();
+    private scalePosition: string | null = null;
 
     constructor(private options: Options) {
         this.draft = options.saved ?? newSnapshot(options.level);
-        this.history = replay(options.level, this.draft.events);
+        this.history = replay(options.level, this.draft);
     }
     private get state() { return this.history.at(-1)!; }
 
@@ -134,6 +156,8 @@ export class FunctionGame {
             const before = this.state;
             const after = apply(before, action);
             this.history.push(after);
+            this.lambertSelection.clear();
+            this.scalePosition = null;
             this.draft = { ...this.draft, events: [...this.draft.events, action],
                 moves: this.draft.moves + Number(countsAsMove(action)) };
             this.message = explanation(before, after, action);
@@ -174,7 +198,7 @@ export class FunctionGame {
             ${cases}<div class="sys-board fn-board"><div class="fn-line">${expression(state, true)}</div>
             ${domain ? `<div class="fn-domain">${domain}</div>` : ''}
             <button type="button" id="fn-validate" class="primary sys-validate" aria-label="Valider l’équation">${tick}</button></div>
-            <div class="context-panel sys-action-panel"><div class="context-actions fn-actions">${controls(state)}</div></div>
+            <div class="context-panel sys-action-panel"><div class="context-actions fn-actions">${controls(state, this.lambertSelection)}</div></div>
             <p class="sys-feedback" role="status">${escape(this.message || (level.world === lambertWorld
                 ? 'Résous dans ℝ et vérifie les branches admissibles.' : 'Isole x ou justifie l’absence de solution réelle.'))}</p>
             <div class="sys-controls"><button id="fn-undo" class="utility" ${this.history.length > 1 ? '' : 'disabled'}>↶ Annuler</button>
@@ -184,10 +208,23 @@ export class FunctionGame {
         const signal = this.abort.signal;
         const on = (selector: string, fn: () => void) => root.querySelector(selector)?.addEventListener('click', fn, { signal });
         root.querySelectorAll<HTMLButtonElement>('[data-fn-action]').forEach(button => button.onclick = () => this.perform(button.dataset.fnAction as Action));
+        root.querySelectorAll<HTMLButtonElement>('[data-fn-lambert-part]').forEach(button => {
+            const part = button.dataset.fnLambertPart as LambertPart;
+            button.setAttribute('aria-pressed', String(this.lambertSelection.has(part)));
+            button.addEventListener('click', event => {
+                if (this.lambertSelection.has(part)) this.lambertSelection.delete(part);
+                else this.lambertSelection.add(part);
+                const next = this.paint();
+                if (!event.detail) next.querySelector<HTMLButtonElement>(`[data-fn-lambert-part="${part}"]`)?.focus();
+            }, { signal });
+        });
+        this.bindScale(root, signal);
         on('#fn-back', this.options.back);
         on('#fn-validate', () => this.verify());
         on('#fn-undo', () => {
             this.history.pop();
+            this.lambertSelection.clear();
+            this.scalePosition = null;
             this.draft = { ...this.draft, events: this.draft.events.slice(0,-1) };
             this.message = 'Dernière étape annulée.';
             this.options.save(this.draft);
@@ -201,11 +238,13 @@ export class FunctionGame {
         });
         on('#fn-history', () => this.dialog('Étapes', `<ol class="fn-history">${this.history.map(s => `<li>${expression(s)}</li>`).join('')}</ol>`));
         on('#fn-rule', () => this.dialog('La règle', level.world === lambertWorld
-            ? '<p>On cherche x. Si le membre de gauche est x eˣ, on utilise W directement. Sinon, on peut poser u en fonction de x pour obtenir u eᵘ. W donne alors les valeurs de u, puis on isole x.</p><p>Compare le nombre à droite à −1/e et à 0. En dessous de −1/e, il n’y a aucune valeur réelle. En −1/e, les deux branches donnent −1. Entre −1/e et 0 strictement, il y a deux valeurs distinctes. À partir de 0, on utilise seulement W₀.</p><p>W₀ donne une valeur ≥ −1. W₋₁ donne une valeur ≤ −1. La restriction affichée peut donc éliminer une branche.</p>'
+            ? '<p>Pour utiliser W, fais apparaître la même expression dans le facteur et dans l’exposant. Par exemple, (x + 2)eˣ⁻¹ = (x + 2)eˣ⁺² × e⁻³. Déplace ensuite le facteur constant et applique W au nombre obtenu à droite. Tu peux alors isoler x.</p><p>En dessous de −1/e, il n’y a aucune valeur réelle. En −1/e, les deux branches donnent −1. Entre −1/e et 0 strictement, il y a deux valeurs distinctes. À partir de 0, on utilise seulement W₀.</p><p>W₀ donne une valeur ≥ −1. W₋₁ donne une valeur ≤ −1. La restriction affichée peut donc éliminer une branche.</p>'
             : '<p>Sur ℝ, eᵘ &gt; 0. Le logarithme s’applique aux nombres strictement positifs. ln(eᵘ) = u et eˡⁿ⁽ᴬ⁾ = A pour A &gt; 0.</p><p>Si tu prends le logarithme d’un produit de deux facteurs positifs, tu peux écrire la somme de leurs logarithmes.</p>'));
         on('#fn-restart', () => this.dialog('Recommencer ?', '<p>Repars de l’équation initiale.</p>', () => {
             this.draft = newSnapshot(level);
             this.history = [level.equation];
+            this.lambertSelection.clear();
+            this.scalePosition = null;
             this.message = '';
             this.start();
         }));
@@ -228,13 +267,38 @@ export class FunctionGame {
         return root;
     }
 
+    private bindScale(root: Element, signal: AbortSignal) {
+        const form = root.querySelector<HTMLFormElement>('[data-fn-scale-factor]');
+        if (!form) return;
+        const input = form.querySelector('input')!;
+        const output = form.querySelector('output')!;
+        const denominator = BigInt(form.dataset.denominator!);
+        const value = () => str(rat(BigInt(input.value), denominator));
+        const showValue = () => {
+            output.value = value().replace('-', '−');
+            input.setAttribute('aria-valuetext', output.value);
+        };
+        if (this.scalePosition !== null) input.value = this.scalePosition;
+        showValue();
+        input.addEventListener('input', () => {
+            this.scalePosition = input.value;
+            showValue();
+        }, { signal });
+        form.addEventListener('submit', event => {
+            event.preventDefault();
+            this.perform(`lambert-scale:${value()}`);
+        }, { signal });
+    }
+
     private bindDrag(root: Element, signal: AbortSignal) {
         root.querySelectorAll<HTMLButtonElement>('[data-fn-grip]').forEach(button => {
             const action = button.dataset.fnGrip as Action;
             const movableTerm = button.closest('.fn-movable-term');
+            const movableFactor = action.startsWith('move-lambert-');
+            const lifted = movableTerm ?? button.closest('.fn-factor-transfer');
             const fromRight = button.dataset.fnSide === 'right';
             button.onclick = event => {
-                if (!movableTerm) root.querySelector<HTMLButtonElement>(`[data-fn-action="${action}"]`)?.focus();
+                if (!movableTerm && !movableFactor) root.querySelector<HTMLButtonElement>(`[data-fn-action="${action}"]`)?.focus();
                 else if (event.detail === 0) this.perform(action)?.querySelector<HTMLButtonElement>('[data-fn-grip], #fn-validate')?.focus();
             };
             button.addEventListener('pointerdown', event => {
@@ -250,7 +314,7 @@ export class FunctionGame {
                 let paintedSign: string | undefined;
                 const clear = () => {
                     ghost?.remove();
-                    movableTerm?.classList.remove('fn-term-lifted');
+                    lifted?.classList.remove('fn-term-lifted');
                     gesture.abort();
                     if (button.hasPointerCapture(event.pointerId)) button.releasePointerCapture(event.pointerId);
                     this.closeDrag = undefined;
@@ -262,7 +326,7 @@ export class FunctionGame {
                     if (!ghost) {
                         dragged = true;
                         button.setPointerCapture(event.pointerId);
-                        movableTerm?.classList.add('fn-term-lifted');
+                        lifted?.classList.add('fn-term-lifted');
                         ghost = document.createElement('span');
                         ghost.className = 'sys-term-ghost fn-ghost';
                         document.body.append(ghost);
@@ -270,12 +334,14 @@ export class FunctionGame {
                     }
                     const crossed = crossedEqual(move.clientX);
                     const sign = button.dataset.fnSign;
-                    const shown = crossed && sign ? (sign === '−' ? '+' : '−') : movableTerm && sign === '+' ? '' : sign;
+                    const shown = crossed && movableFactor ? '÷ '
+                        : crossed && sign ? (sign === '−' ? '+' : '−') : movableTerm && sign === '+' ? '' : sign;
                     if (!ghost.childNodes.length || paintedSign !== shown) {
-                        ghost.innerHTML = (shown ?? '') + button.innerHTML;
+                        const body = crossed && movableFactor && button.textContent?.startsWith('−') ? fenced(button.innerHTML) : button.innerHTML;
+                        ghost.innerHTML = (shown ?? '') + body;
                         paintedSign = shown;
                     }
-                    ghost.classList.toggle('changed-sign', crossed && !!sign);
+                    ghost.classList.toggle('changed-sign', crossed && (!!sign || movableFactor));
                     ghost.style.transform = `translate3d(${move.clientX}px,${move.clientY-30}px,0) translate(-50%,-50%)`;
                 }, { signal: gesture.signal });
                 window.addEventListener('pointerup', up => {

@@ -1,8 +1,8 @@
 import { expect, it } from 'vitest';
-import { affine, apply, argumentDivisor, canApplyLambertInX, compareLambertMinimum, exponential, realBranches, solution, terminal, type Action, type State, type Value } from '../src/functions/engine';
+import { affine, apply, argumentDivisor, compareLambertMinimum, exponential, lambertExponent, lambertProductArgument, lambertSubstitution, realBranches, solution, terminal, type Action, type State, type Value } from '../src/functions/engine';
 import { functionLevels, generatedFunction, type FunctionLevel } from '../src/functions/levels';
-import { decodeFunctions, newSnapshot } from '../src/functions/save';
-import { rat, type Rational } from '../src/math/rational';
+import { decodeFunctions, newSnapshot, replay } from '../src/functions/save';
+import { one, rat, str, zero, type Rational } from '../src/math/rational';
 
 const run = (level: FunctionLevel, actions: Action[]): State => actions.reduce<State>(apply, level.equation);
 const find = (id: string) => functionLevels.find(level => level.id === id)!;
@@ -78,18 +78,37 @@ it('détermine les branches réelles sans calcul flottant et déduplique le mini
     expect(() => run(find('w11-3'), ['branches-0'])).toThrow(/nombre à droite/);
     expect(() => run(find('w11-12'), ['branches-both'])).toThrow(/restriction affichée/);
     for (const branch of ['branches-0','branches--1','branches-both'] as const) {
-        expect(solution(run(find('w11-4'), [branch,'confirm']))).toEqual([{kind:'rational',q:rat(-1)}]);
+        expect(solution(run(find('w11-4'), [branch,'transpose','divide','confirm']))).toEqual([{kind:'rational',q:rat(0)}]);
     }
 });
 
 it('applique W directement à x et reprend les parties qui posaient u = x', () => {
     const level = find('w11-1');
-    expect(canApplyLambertInX(level.equation)).toBe(true);
+    expect(lambertProductArgument(level.equation)).toEqual(affine(1));
     const values = solution(run(level, ['branches-0','confirm']));
     expect(values).toEqual([{ kind: 'w', branch: '0', z: exponential(rat(1)) }]);
     expect(solution(run(level, ['normalize','branches-0','confirm']))).toEqual(values);
-    expect(canApplyLambertInX(find('w11-6').equation)).toBe(false);
-    expect(() => run(find('w11-6'), ['branches-0'])).toThrow();
+    expect(lambertProductArgument(find('w11-6').equation)).toEqual(affine(2,-1));
+    expect(() => run(find('w11-7'), ['branches-0'])).toThrow();
+});
+
+it('décompose puis transfère les facteurs constants sans changer les solutions', () => {
+    const level = find('w11-7');
+    const split = run(level, ['split-lambert-exponent']);
+    expect(split).toMatchObject({ kind: 'lambert-factors', u: affine(1,2), shift: rat(-3), right: exponential(rat(1)) });
+    expect(apply(split,'move-lambert-exponential')).toMatchObject({ kind: 'lambert', u: affine(1,2), z: exponential(rat(1),rat(3)) });
+    const events: Action[] = ['split-lambert-exponent','move-lambert-exponential','branches-0','transpose','confirm'];
+    const draft = { ...newSnapshot(level), events, moves: 4 };
+    expect(decodeFunctions({active:draft}).active).toEqual(draft);
+    expect(solution(run(level, events))?.map(evaluate)[0]).toBeCloseTo(evaluate({kind:'w',branch:'0',z:exponential(rat(1),rat(3))})-2);
+
+    const scaled = find('w11-11');
+    expect(() => run(scaled, ['split-lambert-exponent'])).toThrow();
+    expect(() => run(scaled, ['lambert-scale:1'])).toThrow(/coefficient/);
+    const a = run(scaled, ['lambert-scale:2','split-lambert-exponent','move-lambert-scalar','move-lambert-exponential']);
+    const b = run(scaled, ['lambert-scale:2','split-lambert-exponent','move-lambert-exponential','move-lambert-scalar']);
+    expect(a).toEqual(b);
+    expect(a).toEqual(run(scaled, ['normalize']));
 });
 
 const elementaryPaths: Action[][] = [
@@ -124,9 +143,17 @@ function solveLevel(level: FunctionLevel): Value[] {
             state = apply(isolated, equation.atom.kind === 'ln' ? 'exp' : isolated.right.q.n <= 0n ? 'empty' : 'ln');
         }
     } else {
-        const actions: Action[] = level.index === 9 ? ['transpose','divide'] : [];
-        const setup: Action[] = canApplyLambertInX(level.equation) ? [] : ['normalize'];
-        state = run(level, [...actions,...setup,lambertChoices[level.index]]);
+        const eq = level.equation;
+        if (eq.kind !== 'outer' || eq.atom.kind !== 'product') throw Error('Expected a product');
+        state = eq;
+        if (!zero(eq.offset)) state = apply(state, 'transpose');
+        if (!one(eq.factor)) state = apply(state, 'divide');
+        if (!lambertProductArgument(state) && !lambertExponent(state))
+            state = apply(state, `lambert-scale:${str(lambertSubstitution(eq.atom).p)}`);
+        if (lambertExponent(state)) state = apply(state, 'split-lambert-exponent');
+        if (state.kind === 'lambert-factors' && !one(state.factor)) state = apply(state, 'move-lambert-scalar');
+        if (state.kind === 'lambert-factors' && !zero(state.shift)) state = apply(state, 'move-lambert-exponential');
+        state = apply(state,lambertChoices[level.index]);
     }
     for (let n = 0; n < 7; n++) {
         const roots = solution(state);
@@ -165,7 +192,10 @@ it('résout les 24 niveaux et 128 variantes, avec vérification indépendante de
 
 it('rejoue les opérations et rejette une sélection de branche inventée', () => {
     const level = find('w11-3');
-    const draft = { ...newSnapshot(level), events: ['normalize','branches-both','confirm'], moves: 2 };
+    const draft = { ...newSnapshot(level), events: ['branches-both','transpose','confirm'], moves: 2 };
     expect(decodeFunctions({active:draft}).active).toEqual(draft);
-    expect(decodeFunctions({active:{ ...draft, events: ['normalize', 'branches-0'] }}).active).toBeNull();
+    expect(decodeFunctions({active:{ ...draft, events: ['branches-0'] }}).active).toBeNull();
+    const previous = { level: level.id, events: ['normalize','branches-both','confirm'] as Action[], moves: 2, errors: 0, hints: 0 };
+    expect(decodeFunctions({ active: previous }).active).toEqual(previous);
+    expect(replay(level, previous)[0]).toMatchObject({ atom: { linear: affine(1), exponent: affine(1) } });
 });

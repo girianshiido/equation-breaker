@@ -1,4 +1,4 @@
-import { add, div, equal, mul, neg, one, rat, str, sub, zero, type Rational } from '../math/rational';
+import { add, div, equal, mul, neg, one, rat, readRational, str, sub, zero, type Rational } from '../math/rational';
 
 export type Affine = { a: Rational; b: Rational };
 export const affine = (a: number, b = 0): Affine => ({ a: rat(a), b: rat(b) });
@@ -30,9 +30,12 @@ type Arguments = { kind: 'arguments'; left: Affine; right: Affine; domain?: Affi
 type Linear = { kind: 'linear'; left: Affine; right: Value; domain?: Affine[]; rejection?: string };
 type LogDifference = { kind: 'log-difference'; left: Affine; factor: Rational; right: Rational };
 type Lambert = { kind: 'lambert'; region?: Region; u: Affine; z: Exponential };
+type LambertWork = { region?: Region; u: Affine; factor: Rational; right: Exponential };
+type LambertExponent = LambertWork & { kind: 'lambert-exponent'; exponent: Affine };
+type LambertFactors = LambertWork & { kind: 'lambert-factors'; shift: Rational };
 type Cases = { kind: 'cases'; lines: Linear[]; active: number; completed: number[]; branches: Branch[]; region?: Region; u: Affine };
 type Impossible = { kind: 'impossible'; reason: string };
-export type State = Outer | Pair | Arguments | Linear | LogDifference | Lambert | Cases | Impossible;
+export type State = Outer | Pair | Arguments | Linear | LogDifference | LambertExponent | LambertFactors | Lambert | Cases | Impossible;
 export type Initial = Outer | Pair;
 const argumentMoves = {
     'move-left-x': ['left', 'a', 'right'],
@@ -44,7 +47,8 @@ export type ArgumentMove = keyof typeof argumentMoves;
 export const isArgumentMove = (action: Action): action is ArgumentMove => Object.hasOwn(argumentMoves, action);
 export type Action = 'transpose' | 'divide' | 'ln' | 'exp' | 'normalize'
     | 'move-log' | 'gather' | 'empty' | 'branches-0' | 'branches--1' | 'branches-both'
-    | 'case-0' | 'case-1' | 'confirm' | ArgumentMove;
+    | 'case-0' | 'case-1' | 'confirm' | ArgumentMove
+    | 'split-lambert-exponent' | 'move-lambert-scalar' | 'move-lambert-exponential' | `lambert-scale:${string}`;
 
 function fail(message: string): never { throw Error(message); }
 const logRange = 'Le logarithme réel impose un argument strictement positif.';
@@ -52,10 +56,13 @@ const expRange = 'Une exponentielle est toujours strictement positive.';
 const isolated = (member: Affine) => one(member.a) && zero(member.b);
 export const terminal = (line: Linear) => isolated(line.left);
 
-export function canApplyLambertInX(state: State): boolean {
-    return state.kind === 'outer' && state.atom.kind === 'product'
-        && one(state.factor) && zero(state.offset)
-        && isolated(state.atom.linear) && isolated(state.atom.exponent);
+function sameAffine(a: Affine, b: Affine): boolean {
+    return equal(a.a, b.a) && equal(a.b, b.b);
+}
+
+export function lambertProductArgument(state: State): Affine | null {
+    if (state.kind !== 'outer' || state.atom.kind !== 'product' || !one(state.factor) || !zero(state.offset)) return null;
+    return sameAffine(state.atom.linear, state.atom.exponent) ? state.atom.linear : null;
 }
 
 export function argumentCandidate(state: Arguments): Rational | null {
@@ -131,6 +138,25 @@ export function lambertSubstitution(atom: Extract<Atom, {kind: 'product'}>) {
     return { p, u, shift: sub(atom.exponent.b, u.b) };
 }
 
+function finishLambertFactors(state: LambertFactors): LambertFactors | Lambert {
+    if (!one(state.factor) || !zero(state.shift)) return state;
+    return { kind: 'lambert', u: state.u, z: state.right, region: state.region };
+}
+
+export function lambertExponent(state: State): LambertExponent | null {
+    if (state.kind === 'lambert-exponent') return state;
+    if (state.kind !== 'outer' || state.atom.kind !== 'product' || !one(state.factor) || !zero(state.offset)) return null;
+    const { linear, exponent } = state.atom;
+    if (!equal(linear.a, exponent.a) || equal(linear.b, exponent.b)) return null;
+    return { kind: 'lambert-exponent', u: linear, exponent, factor: rat(1), region: state.region, right: state.right };
+}
+
+function splitLambertExponent(state: LambertExponent): State {
+    const shift = sub(state.exponent.b, state.u.b);
+    const { u, region, right, factor } = state;
+    return finishLambertFactors({ kind: 'lambert-factors', u, region, right, factor, shift });
+}
+
 function linearStep(line: Linear, action: Action): Linear {
     if (action === 'transpose' && !zero(line.left.b))
         return { ...line, left: { ...line.left, b: rat(0) }, right: minus(line.right, line.left.b) };
@@ -169,8 +195,25 @@ export function apply(state: State, action: Action): State {
             if (action === 'ln' || action === 'exp') return invert(state, action);
             if (action === 'empty' && state.atom.kind === 'exp' && zero(state.offset) && one(state.factor) && state.right.q.n <= 0n)
                 return { kind: 'impossible', reason: expRange };
-            if ((action.startsWith('branches-') || action === 'empty') && canApplyLambertInX(state))
-                return apply({ kind: 'lambert', u: affine(1), z: state.right, region: state.region }, action);
+            if (action.startsWith('branches-') || action === 'empty') {
+                const u = lambertProductArgument(state);
+                if (u) return apply({ kind: 'lambert', u, z: state.right, region: state.region }, action);
+            }
+            if (action === 'split-lambert-exponent') {
+                const preparation = lambertExponent(state);
+                if (preparation) return splitLambertExponent(preparation);
+            }
+            if (action.startsWith('lambert-scale:') && state.atom.kind === 'product'
+                && zero(state.offset) && one(state.factor) && !equal(state.atom.linear.a, state.atom.exponent.a)) {
+                const { linear, exponent } = state.atom;
+                const multiplier = readRational(action.slice('lambert-scale:'.length));
+                const u = { a: mul(linear.a, multiplier), b: mul(linear.b, multiplier) };
+                if (!equal(u.a, exponent.a)) return fail('Le facteur et l’exposant doivent avoir le même coefficient de x.');
+                const work = { u, region: state.region, right: state.right, factor: div(rat(1), multiplier) };
+                return equal(u.b, exponent.b)
+                    ? finishLambertFactors({ ...work, kind: 'lambert-factors', shift: rat(0) })
+                    : { ...work, kind: 'lambert-exponent', exponent };
+            }
             // Keep normalization available when replaying older journals.
             if (action === 'normalize' && state.atom.kind === 'product' && zero(state.offset) && one(state.factor)) {
                 const { p, u, shift } = lambertSubstitution(state.atom);
@@ -223,6 +266,19 @@ export function apply(state: State, action: Action): State {
             if (action === 'empty' && terminal(state) && state.domain)
                 return rejectDomain(!!state.rejection);
             return linearStep(state, action);
+        case 'lambert-exponent':
+            if (action === 'split-lambert-exponent') return splitLambertExponent(state);
+            break;
+        case 'lambert-factors':
+            if (action === 'move-lambert-scalar' && !one(state.factor)) {
+                const right = exponential(div(state.right.q, state.factor), state.right.r);
+                return finishLambertFactors({ ...state, factor: rat(1), right });
+            }
+            if (action === 'move-lambert-exponential' && !zero(state.shift)) {
+                const right = exponential(state.right.q, sub(state.right.r, state.shift));
+                return finishLambertFactors({ ...state, shift: rat(0), right });
+            }
+            break;
         case 'lambert': {
             const atMinimum = equal(state.z.q, rat(-1)) && equal(state.z.r, rat(-1));
             const branches = realBranches(state.z, state.region);
@@ -287,8 +343,9 @@ export function hint(state: State): string {
                 : 'Divise les deux membres par le coefficient.';
             if (state.atom.kind === 'ln') return 'Applique l’exponentielle aux deux membres.';
             if (state.atom.kind === 'exp') return state.right.q.n <= 0n ? expRange : 'Applique ln aux deux membres.';
-            if (canApplyLambertInX(state)) return lambertHint(state.region);
-            return 'Exprime u en fonction de x pour écrire le membre de gauche sous la forme u eᵘ.';
+            if (lambertProductArgument(state)) return lambertHint(state.region);
+            if (lambertExponent(state)) return 'Soustrais la constante du facteur à celle de l’exposant pour trouver le décalage.';
+            return 'Multiplie le facteur pour qu’il ait le même coefficient de x que l’exposant.';
         case 'pair': return 'Applique la fonction réciproque aux deux membres et garde le domaine.';
         case 'arguments':
             if (!zero(state.left.a) && !zero(state.right.a)) return 'Glisse un terme en x de l’autre côté du signe égal.';
@@ -296,6 +353,8 @@ export function hint(state: State): string {
             if (!argumentCandidate(state)) return 'Glisse la constante qui accompagne x dans l’autre membre.';
             return state.domain ? 'Vérifie si la valeur obtenue respecte le domaine.' : 'Tu peux valider cette valeur exacte.';
         case 'log-difference': return 'Déplace ln du coefficient. Utilise ln(A) − ln(B) = ln(A/B).';
+        case 'lambert-exponent': return 'Soustrais la constante du facteur à celle de l’exposant pour trouver le décalage.';
+        case 'lambert-factors': return 'Fais passer les facteurs constants à droite pour faire apparaître la même expression dans le facteur et l’exposant.';
         case 'lambert': return lambertHint(state.region);
         case 'cases': return hint(state.lines[state.active]);
         case 'linear':

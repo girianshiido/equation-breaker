@@ -31,31 +31,40 @@ const elementary: [string, Initial][] = [
 
 const lambert: [string, Initial][] = [
     ['Le premier W', outer(product(1,0,1,0), rat(1))],
-    ['L’argument nul', outer(product(1,0,1,0), rat(0))],
-    ['Deux branches réelles', outer(product(1,0,1,0), rat(-1,4))],
-    ['Au point de jonction', outer(product(1,0,1,0), rat(-1),1,0,-1)],
-    ['Sous le minimum', outer(product(1,0,1,0), rat(-1,2))],
+    ['Le facteur devant le produit', outer(product(1,0,1,0), rat(3), 2)],
+    ['Deux branches réelles', outer(product(1,1,1,1), rat(-1,4))],
+    ['Au point de jonction', outer(product(2,-1,2,-1), rat(-1),1,0,-1)],
+    ['Sous le minimum', outer(product(1,0,1,0), rat(7), -1, 5)],
     ['La branche principale seule', outer(product(2,-1,2,-1), rat(-1,4), 1, 0, 0, 'upper')],
     ['Décaler l’exposant', outer(product(1,2,1,-1), rat(1))],
     ['Changer l’échelle', outer(product(1,0,2,0), rat(-1,10))],
     ['Un coefficient négatif', outer(product(1,0,-1,0), rat(1,5))],
-    ['Isoler le produit', outer(product(1,-1,1,-1), rat(5), 3, 2)],
+    ['L’argument nul', outer(product(1,-1,1,-1), rat(2), 3, 2)],
     ['Deux racines après réduction', outer(product(2,-1,4,1), rat(-1))],
-    ['La branche inférieure seule', outer(product(1,0,1,0), rat(-1,4), 1, 0, 0, 'lower')]
+    ['La branche inférieure seule', outer(product(1,-2,1,-2), rat(-1,4), 1, 0, 0, 'lower')]
 ];
+
+const previousLambertEquations: Partial<Record<number, Initial>> = {
+    1: outer(product(1,0,1,0), rat(0)),
+    2: outer(product(1,0,1,0), rat(-1,4)),
+    3: outer(product(1,0,1,0), rat(-1), 1, 0, -1),
+    4: outer(product(1,0,1,0), rat(-1,2)),
+    9: outer(product(1,-1,1,-1), rat(5), 3, 2),
+    11: outer(product(1,0,1,0), rat(-1,4), 1, 0, 0, 'lower')
+};
 
 export const functionLevels: FunctionLevel[] = [
     ...elementary.map(([title,equation], index) => ({ id: `w10-${index+1}`, world: exponentialWorld, index, title, equation, budget: 8 } as const)),
     ...lambert.map(([title,equation], index) => ({ id: `w11-${index+1}`, world: lambertWorld, index, title, equation, budget: 12 } as const))
 ];
 
-export function generatedFunction(world: FunctionWorld, seed: number): FunctionLevel {
+export function generatedFunction(world: FunctionWorld, seed: number, previous = false): FunctionLevel {
     const draw = rng(seed);
     const levels = functionLevels.filter(level => level.world === world);
     const base = levels[Math.floor(draw() * levels.length)];
     const shift = Math.floor(draw() * 8) + 1;
     const translated = (f: Affine): Affine => ({ ...f, b: add(f.b, mul(f.a, rat(shift))) });
-    const eq = base.equation;
+    const eq = (previous && world === lambertWorld ? previousLambertEquations[base.index] : undefined) ?? base.equation;
     let equation: Initial;
     if (eq.kind === 'pair') equation = { ...eq, left: translated(eq.left), right: translated(eq.right) };
     else {
@@ -65,6 +74,12 @@ export function generatedFunction(world: FunctionWorld, seed: number): FunctionL
         equation = { ...eq, atom };
     }
     return { ...base, id: `fn1-${world}-${seed >>> 0}`, seed, equation };
+}
+
+export function previousFunctionEquation(level: FunctionLevel): Initial {
+    if (level.world !== lambertWorld || !previousLambertEquations[level.index]) return level.equation;
+    if (level.seed !== undefined) return generatedFunction(level.world, level.seed, true).equation;
+    return previousLambertEquations[level.index]!;
 }
 
 export function getFunctionLevel(id: string): FunctionLevel | undefined {
