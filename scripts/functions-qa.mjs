@@ -43,7 +43,7 @@ try {
         localStorage.setItem('equation-breaker-v1', JSON.stringify({ version: 1, results, systems: { results: systems }, curves: { results: curves } }));
     });
     await page.reload();
-    await page.goto(url + '#world-10');
+    await page.goto(url + '#world-7');
     await open('w10-1');
     await click('ln');
     assert.match(await formula().innerText(), /ln/);
@@ -58,8 +58,8 @@ try {
 
     await page.evaluate(() => {
         const saved = JSON.parse(localStorage.getItem('equation-breaker-v1'));
-        for (let n = 2; n <= 12; n++) saved.functions.results[`w10-${n}`] = { stars: 1, moves: 3 };
-        for (let n = 1; n <= 11; n++) saved.functions.results[`w11-${n}`] = { stars: 1, moves: 3 };
+        for (let n = 2; n <= 21; n++) saved.functions.results[`w10-${n}`] = { stars: 1, moves: 3 };
+        for (let n = 1; n <= 20; n++) saved.functions.results[`w11-${n}`] = { stars: 1, moves: 3 };
         localStorage.setItem('equation-breaker-v1', JSON.stringify(saved));
     });
     await page.reload();
@@ -215,10 +215,33 @@ try {
     await check();
     assert.match(await result().innerText(),/W−1/);
     await page.locator('#fn-next').click();
+    assert.match(await page.locator('.fn-game .eyebrow').innerText(),/13 \/ 21/);
+    await page.locator('#fn-back').click();
+    await open('w11-21');
+    assert.match(await page.locator('.fn-game .eyebrow').innerText(),/21 \/ 21/);
+    await click('transpose');
+    await click('divide');
+    for(let i=0;i<3;i++)await scale.locator('input').press('ArrowLeft');
+    assert.equal(await scale.locator('output').innerText(),'−1/2');
+    await scale.locator('button[type="submit"]').tap();
+    await pick('exponent');
+    await click('split-lambert-exponent');
+    await drag('move-lambert-scalar', true, '÷');
+    await drag('move-lambert-exponential', true, '÷');
+    await click('branches-0');
+    await click('transpose');
+    await click('divide');
+    await check();
+    assert.match(await result().innerText(),/W/);
+    await page.locator('#fn-next').click();
     assert.equal(await page.locator('.world-card').count(),11);
     console.log('Branches réelles, racine double comptée une fois, ensemble vide et fin de campagne validés.');
 
     await page.goto(url+'#laboratory');
+    await page.locator('[data-train="6"]').click();
+    assert.match(await page.locator('.fn-game .eyebrow').innerText(),/LABORATOIRE/);
+    assert.match(await page.evaluate(()=>JSON.parse(localStorage.getItem('equation-breaker-v1')).functions.active.level),/^fn2-9-/);
+    await page.locator('#fn-back').click();
     await page.locator('[data-train="10"]').click();
     assert.match(await page.locator('.fn-game .eyebrow').innerText(),/LABORATOIRE/);
     await page.reload();

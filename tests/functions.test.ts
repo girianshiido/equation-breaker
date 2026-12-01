@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { affine, apply, argumentDivisor, compareLambertMinimum, exponential, lambertExponent, lambertProductArgument, lambertSubstitution, realBranches, solution, terminal, type Action, type State, type Value } from '../src/functions/engine';
-import { functionLevels, generatedFunction, type FunctionLevel } from '../src/functions/levels';
-import { decodeFunctions, newSnapshot, replay } from '../src/functions/save';
+import { exponentialWorld, functionLevels, generatedFunction, getFunctionLevel, lambertWorld, type FunctionLevel } from '../src/functions/levels';
+import { decodeFunctions, finishFunctionDraft, freshFunctions, newSnapshot, replay, saveFunctionDraft } from '../src/functions/save';
 import { one, rat, str, zero, type Rational } from '../src/math/rational';
 
 const run = (level: FunctionLevel, actions: Action[]): State => actions.reduce<State>(apply, level.equation);
@@ -116,15 +116,21 @@ const elementaryPaths: Action[][] = [
     ['divide','exp','transpose','divide'], ['empty'], ['exp','transpose','divide'],
     ['transpose','divide','empty'], ['divide','ln','transpose','divide'],
     ['ln','move-right-x','move-left-constant','divide'], ['exp','move-right-x','move-left-constant','divide'],
-    ['exp','move-right-x','move-left-constant','divide','empty'], ['transpose','divide','exp','transpose','divide']
+    ['exp','move-right-x','move-left-constant','divide','empty'], ['transpose','divide','exp','transpose','divide'],
+    ['transpose','divide','ln','transpose','divide'], ['exp','move-right-x','move-left-constant','divide','empty'],
+    ['ln','move-right-x','move-left-constant','divide'], ['transpose','divide','exp','transpose','divide'],
+    ['transpose','divide','empty'], ['exp','move-right-x','move-left-constant','divide'],
+    ['exp','move-right-x','move-left-constant','divide'], ['divide','ln','transpose','divide'],
+    ['exp','move-right-x','move-left-constant','divide','empty']
 ];
 const lambertChoices: Action[] = ['branches-0','branches-0','branches-both','branches-both','empty','branches-0',
-    'branches-0','branches-both','branches-both','branches-0','branches-both','branches--1'];
+    'branches-0','branches-both','branches-both','branches-0','branches-both','branches--1',
+    'branches-0','branches-0','branches-both','empty','branches-0','branches-both','branches-0','branches--1','branches-0'];
 
 function solveLevel(level: FunctionLevel): Value[] {
     let state: State;
-    if (level.world === 9 && level.seed === undefined) state = run(level, elementaryPaths[level.index]);
-    else if (level.world === 9) {
+    if (level.world === exponentialWorld && level.seed === undefined) state = run(level, elementaryPaths[level.index]);
+    else if (level.world === exponentialWorld) {
         const { equation } = level;
         if (equation.kind === 'pair') {
             const actions: Action[] = [equation.fn === 'ln' ? 'exp' : 'ln', 'move-right-x'];
@@ -180,14 +186,44 @@ function checkRoot(level: FunctionLevel, value: Value) {
         if (atom.kind === 'product' && eq.region === 'upper') expect(affineValue(atom.exponent,x)).toBeGreaterThanOrEqual(-1);
     }
 }
-it('résout les 24 niveaux et 128 variantes, avec vérification indépendante des racines', () => {
-    const rootCounts = [1,1,1,1,0,1,0,1,1,1,0,1, 1,1,2,1,0,1,1,2,2,1,2,1];
-    const variants = [9,10].flatMap(world=>Array.from({length:64},(_,i)=>generatedFunction(world as 9|10,i)));
+it('résout les 42 niveaux et 128 variantes, avec vérification indépendante des racines', () => {
+    const rootCounts = {
+        [exponentialWorld]: [1,1,1,1,0,1,0,1,1,1,0,1,1,0,1,1,0,1,1,1,0],
+        [lambertWorld]: [1,1,2,1,0,1,1,2,2,1,2,1,1,1,2,0,1,1,1,1,1]
+    };
+    const variants = ([exponentialWorld,lambertWorld] as const).flatMap(world=>Array.from({length:64},(_,i)=>generatedFunction(world,i)));
     for (const level of [...functionLevels,...variants]) {
         const roots = solveLevel(level);
-        expect(roots, level.id).toHaveLength(rootCounts[level.index + (level.world === 9 ? 0 : 12)]);
+        expect(roots, level.id).toHaveLength(rootCounts[level.world][level.index]);
         roots.forEach(root => checkRoot(level,root));
     }
+});
+
+it('reconstitue les anciennes équations du laboratoire à partir des mêmes graines', () => {
+    for (const [prefix, world] of [[9, exponentialWorld], [10, lambertWorld]] as const) {
+        for (let seed = 0; seed < 32; seed++) {
+            const previous = getFunctionLevel(`fn1-${prefix}-${seed}`)!;
+            expect(previous.world).toBe(world);
+            expect(previous.index).toBeLessThan(12);
+            expect(decodeFunctions({ active: newSnapshot(previous) }).active?.level).toBe(previous.id);
+            const current = generatedFunction(world, seed);
+            expect(getFunctionLevel(current.id)).toEqual(current);
+        }
+    }
+});
+
+it('garde la partie Lambert en pause quand le joueur complète le monde des exponentielles', () => {
+    const data = freshFunctions();
+    const lambert = find('w11-1'), exponentials = find('w10-21');
+    const oldDraft = {...newSnapshot(lambert), events:['branches-0'] as Action[], moves:1};
+    saveFunctionDraft(data, lambert, oldDraft);
+    saveFunctionDraft(data, exponentials, newSnapshot(exponentials));
+    const restored = decodeFunctions(JSON.parse(JSON.stringify(data)));
+    expect(restored.active?.level).toBe(exponentials.id);
+    expect(restored.paused).toEqual(oldDraft);
+    finishFunctionDraft(restored);
+    expect(restored.active).toEqual(oldDraft);
+    expect(restored.paused).toBeUndefined();
 });
 
 it('rejoue les opérations et rejette une sélection de branche inventée', () => {

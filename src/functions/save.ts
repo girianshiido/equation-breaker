@@ -3,7 +3,7 @@ import { functionLevels, getFunctionLevel, previousFunctionEquation, type Functi
 
 export interface FunctionResult { stars: number; moves: number }
 export interface FunctionSnapshot { level: string; revision?: 2; events: Action[]; moves: number; errors: number; hints: number }
-export interface FunctionData { results: Record<string, FunctionResult>; active: FunctionSnapshot | null }
+export interface FunctionData { results: Record<string, FunctionResult>; active: FunctionSnapshot | null; paused?: FunctionSnapshot }
 export const freshFunctions = (): FunctionData => ({ results: {}, active: null });
 const validActions = new Set<Action>(['transpose', 'divide', 'ln', 'exp', 'normalize', 'move-log',
     'move-left-x', 'move-right-x', 'move-left-constant', 'move-right-constant',
@@ -22,6 +22,31 @@ export function replay(level: FunctionLevel, draft: Pick<FunctionSnapshot, 'revi
     return history;
 }
 
+export function saveFunctionDraft(data: FunctionData, level: FunctionLevel, draft: FunctionSnapshot) {
+    const active = data.active;
+    if (active && active.level !== level.id && getFunctionLevel(active.level)?.world !== level.world)
+        data.paused = active;
+    data.active = draft;
+}
+
+export function finishFunctionDraft(data: FunctionData) {
+    data.active = data.paused ?? null;
+    delete data.paused;
+}
+
+function decodeDraft(value: unknown): FunctionSnapshot | null {
+    if (!record(value) || typeof value.level !== 'string' || !Array.isArray(value.events) || value.events.length > 200) return null;
+    const level = getFunctionLevel(value.level);
+    if (!level || !value.events.every(validAction)) return null;
+    const events = value.events as Action[];
+    const revision = value.revision === 2 ? { revision: 2 as const } : {};
+    try {
+        replay(level, { ...revision, events });
+        return { level: level.id, ...revision, events, moves: Math.max(events.filter(countsAsMove).length, count(value.moves)),
+            errors: count(value.errors), hints: count(value.hints) };
+    } catch { return null; }
+}
+
 export function decodeFunctions(value: unknown): FunctionData {
     const data = freshFunctions();
     if (!record(value)) return data;
@@ -31,16 +56,10 @@ export function decodeFunctions(value: unknown): FunctionData {
         if (record(result) && count(result.stars))
             data.results[level.id] = { stars: Math.min(3, count(result.stars)), moves: count(result.moves) };
     }
-    const active = value.active;
-    if (!record(active) || typeof active.level !== 'string' || !Array.isArray(active.events) || active.events.length > 200) return data;
-    const level = getFunctionLevel(active.level);
-    if (!level || !active.events.every(validAction)) return data;
-    const events = active.events as Action[];
-    const revision = active.revision === 2 ? { revision: 2 as const } : {};
-    try {
-        replay(level, { ...revision, events });
-        data.active = { level: level.id, ...revision, events, moves: Math.max(events.filter(countsAsMove).length, count(active.moves)),
-            errors: count(active.errors), hints: count(active.hints) };
-    } catch { /* Discard an invalid journal while keeping completed levels. */ }
+    const active = decodeDraft(value.active);
+    const paused = decodeDraft(value.paused);
+    data.active = active ?? paused;
+    if (active && paused && getFunctionLevel(active.level)?.world !== getFunctionLevel(paused.level)?.world)
+        data.paused = paused;
     return data;
 }

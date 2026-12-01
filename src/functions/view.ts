@@ -5,7 +5,7 @@ import type { Cue } from '../ui/sound';
 import { apply, argumentCandidate, argumentDivisor, domainText, hint, isArgumentMove, lambertExponent, lambertProductArgument, solution, terminal, type Action, type Affine, type State, type Value } from './engine';
 import { affineHTML, equationHTML, initialRestriction, restrictionHTML, valueHTML } from './render';
 import { countsAsMove, newSnapshot, replay, type FunctionSnapshot, type FunctionResult } from './save';
-import { lambertWorld, type FunctionLevel } from './levels';
+import { functionLevels, lambertWorld, type FunctionLevel } from './levels';
 
 interface Options {
     level: FunctionLevel;
@@ -186,7 +186,8 @@ export class FunctionGame {
         this.detach();
         const state = this.state;
         const { level } = this.options;
-        const heading = level.seed !== undefined ? 'LABORATOIRE' : `MONDE ${level.world + 1} · ${level.index+1} / 12`;
+        const total = functionLevels.filter(entry => entry.world === level.world).length;
+        const heading = level.seed !== undefined ? 'LABORATOIRE' : `MONDE ${level.world + 1} · ${level.index+1} / ${total}`;
         const cases = state.kind === 'cases' ? `<div class="branches" aria-label="Cas réels">${state.branches.map((branch, i) =>
             `<button type="button" class="${i === state.active ? 'active' : ''}" aria-pressed="${i === state.active}" data-fn-action="case-${i}">Cas ${i+1} · ${branchHTML(branch)}${state.completed.includes(i) ? ' ✓' : ''}</button>`).join('')}</div>` : '';
         const domain = note(state);

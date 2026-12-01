@@ -10,7 +10,7 @@ const page=await context.newPage(),errors=[],checks=[];page.on('pageerror',e=>er
 try{
  await page.goto(process.env.QA_URL||'http://127.0.0.1:5202/');await unlockEquations(page);
  await page.evaluate(()=>{const s=JSON.parse(localStorage.getItem('equation-breaker-v1'));for(let i=1;i<=42;i++)s.systems.results[`s${i}`]={stars:1,moves:1,errors:0,hints:0};for(let i=1;i<=12;i++)s.curves.results[`c${i}`]={stars:1,moves:1,errors:0,hints:0};localStorage.setItem('equation-breaker-v1',JSON.stringify(s));});
- await page.reload();await page.goto((process.env.QA_URL||'http://127.0.0.1:5202/')+'#world-9');await page.locator('[data-curve-level="c1"]').click();
+ await page.reload();await page.goto((process.env.QA_URL||'http://127.0.0.1:5202/')+'#world-10');await page.locator('[data-curve-level="c1"]').click();
  await page.screenshot({path:'test-results/curves-first-circle-line.png',fullPage:true});await page.locator('#curve-back').click();await page.locator('[data-curve-level="c12"]').click();await page.locator('#curve-board').scrollIntoViewIfNeeded();
  const row=()=>page.locator('[data-curve-row="1"]'),term=()=>row().locator('[data-side="left"][data-curve-term="1"]');
  const plain=s=>s.replace(/\s/g,'');const initial=plain(await row().innerText());

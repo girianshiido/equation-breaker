@@ -1,6 +1,7 @@
 import { makeRows, type Row } from './engine';
 import { readRational, sub } from '../math/rational';
 export interface SystemLevel { seed?:number; id:string; title:string; method:'substitution'|'combination'|'choice'; chapter:string; world:2|3; revision:number; rows:Row[]; budget:number; tip:string }
+export const systemCampaignWorlds = { 2: 7, 3: 8 } as const;
 const definitions: [string,SystemLevel['method'],number[][],number,string][] = [
  ['Une valeur à transmettre','substitution',[[1,0,2],[1,1,5]],3,'Sélectionne x dans la première ligne, puis touche « Substituer x ».'],
  ['Le relais de y','substitution',[[0,1,3],[2,1,11]],5,'Une variable isolée peut remplacer toutes ses occurrences dans les autres équations.'],
@@ -36,6 +37,7 @@ export const systemWorlds = [
  {id:2 as const,title:'Deux inconnues',subtitle:'Substituer, combiner, puis apprivoiser les fractions.'},
  {id:3 as const,title:'Trois inconnues',subtitle:'Les mêmes gestes, une ligne de plus.'}
 ];
+export const systemSizeForCampaignWorld = (world: number) => systemWorlds.find(system => systemCampaignWorlds[system.id] === world)?.id;
 export const systemLevels:SystemLevel[] = definitions.map(([title,method,values,budget,tip],index)=>({id:`s${index+1}`,title,method,rows:makeRows(values),budget,tip,world:index<18?2:3,revision:previousRows[`s${index+1}`]?2:1,chapter:index<6?'Substitution':index<12?'Combinaison':index<18?'Choix de méthode':index<20?'Substitution':index<23?'Combinaison':'Choix de méthode'}));
 // These equations deliberately retain constants and rational terms on both sides.
 const q=readRational;
