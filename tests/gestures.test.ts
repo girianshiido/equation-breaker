@@ -59,6 +59,16 @@ describe('Manipulations progressives', () => {
         expect(same(normalize(eq.right), normalize(p.landing.right))).toBe(false);
         expect(solutionKey(solve(eq))).toBe(solutionKey(solve(transform(eq, p.action).equation)));
     });
+    it('saisit le coefficient de x² et permet de compléter le carré après la division', () => {
+        const eq = equation('2x^2-3x-2=0');
+        const plan = gesturePlan(eq, 'l.0', 'coefficient');
+        expect(format(plan.carried)).toBe('2');
+        expect(format(plan.inFlightSource)).toBe('x² − 3/2x − 1');
+        expect(math(plan.landing.right, true)).toBe('<span class="fraction"><span>0</span><span>2</span></span>');
+        expect(equationText(plan.result)).toBe('x² − 3/2x − 1 = 0');
+        const completed = transform(plan.result, { kind:'complete-square', ids:['l.0','l.1'] }).equation;
+        expect(solutionKey(solve(completed))).toBe(solutionKey(solve(eq)));
+    });
     it('détache la fraction entière en un seul geste et garde les prises séparées', () => {
         const eq = equation('3x/4=5'), p = gesturePlan(eq, 'l', 'rational-coefficient');
         expect(format(p.carried)).toBe('3/4');

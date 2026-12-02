@@ -280,7 +280,7 @@ function available() {
         const e = nodeAt(eq, selected[0]), m = monomial(e), exact=exactMono(e), irrational=!!algebraicFactor(e), group = irrational?null:groupedFactor(e);
         if (exact && !sZero(exact.q) && exact.degree <= 2)
             html += button('opposite', `Ajouter l’opposé ${format(exactMonoExpr(sNeg(exact.q),exact.degree))} aux deux membres`, 'action balance-action');
-        if ((m && m.degree === 1) || group) {
+        if (m?.degree || group) {
             const q = m?.q ?? group!.q;
             const divisorPart = pickedGrip?.id === selected[0] && pickedGrip.part !== 'denominator' ? pickedGrip.part : q.d > 1n ? 'rational-coefficient' : 'coefficient';
             try { html += button('coefficient', `÷ ${operandText(gripValue(e, divisorPart))} aux deux membres`, 'action'); } catch { /* Unit coefficient. */ }

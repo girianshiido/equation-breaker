@@ -123,12 +123,15 @@ export function bindGestures(arena: HTMLElement, options: Options): () => void {
         const group = m ? null : groupedFactor(term), exact=exactMono(term),square=signedSquare(term);
         if ((!m || !m.q.n || m.degree > 2) && !group && !exact && !square) return;
         const gripElement = (event.target as HTMLElement).closest<HTMLElement>('[data-grip]');
-        const part = options.picked?.id === node ? options.picked.part : gripElement?.classList.contains('revealed-grip') ? 'coefficient' : 'term';
+        const picked = options.picked?.id === node ? options.picked.part : undefined;
+        const part = picked ?? (gripElement?.classList.contains('revealed-grip') ? 'coefficient' : 'term');
         pointer = { id: event.pointerId, node, part, x: event.clientX, y: event.clientY, startX: event.clientX, startY: event.clientY, moved: false };
         const explicit = gripElement?.dataset.grip as Exclude<Grip, 'term'> | undefined;
-        const longPart = explicit ?? (algebraicFactor(term) ? 'algebraic-coefficient'
+        const longPart = picked ?? explicit ?? (algebraicFactor(term) ? 'algebraic-coefficient'
             : (group?.q ?? m?.q ?? (exact?rational(exact.q):null) ?? {d:1n}).d > 1n ? 'rational-coefficient' : 'coefficient');
-        if (explicit !== 'algebraic-coefficient' && (m?.degree === 2 || square && !exact)) { hold = window.setTimeout(beginRange, 420); return; }
+        // A fraction wrapper covers x² as well as its visible numerator and denominator grips.
+        const onFactor = !!picked || gripElement?.classList.contains('factor-grip');
+        if (!onFactor && (m?.degree === 2 || square && !exact)) { hold = window.setTimeout(beginRange, 420); return; }
         if (m?.degree || group || exact?.degree) hold = window.setTimeout(() => {
             if (!pointer) return;
             try { gripExpression(term, longPart); begin(longPart); } catch { /* A hidden factor of 1 has no action. */ }

@@ -157,6 +157,31 @@ try {
     await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]}); await done(); assert.equal(await text('.right-plate .blocks'),'−6'); assert.equal(await text('#moves'),'1');
     await page.screenshot({path:'test-results/rational-coefficient-mobile.png'});
     check('Real touch long press takes a signed rational coefficient at 320×568');
+    async function divideBeforeCompleting(level, node, coefficient, firstTerm) {
+        await open(level); await page.locator('#arena').scrollIntoViewIfNeeded();
+        const from = await center(`[data-node="${node}"] [data-grip="coefficient"]`), to = await center('.right-plate');
+        await cdp.send('Input.dispatchTouchEvent', {type:'touchStart',touchPoints:[from]});
+        await page.locator('.drag-token').waitFor();
+        assert.equal(await text('.drag-token'), coefficient);
+        assert.equal(await text('.right-plate .blocks'), '0');
+        assert.equal(await page.locator('[data-node="l.0"]').getAttribute('aria-label'), `${firstTerm}, membre gauche`);
+        for(let i=1;i<=8;i++) await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:from.x+(to.x-from.x)*i/8,y:from.y+(to.y-from.y)*i/8}]});
+        await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+        assert.equal(await text('.right-plate .fraction'), `0 ${coefficient}`); await done();
+        assert.equal(await text('.right-plate .blocks'), '0');
+    }
+    await divideBeforeCompleting('w6-4', 'l.0', '2', 'x²');
+    assert.match(await page.locator('[data-node="l.1"]').getAttribute('aria-label'), /^−3\/2x,/);
+    assert.match(await page.locator('[data-node="l.2"]').getAttribute('aria-label'), /^−1,/);
+    await page.locator('[data-node="l.0"]').click(); await page.locator('[data-node="l.1"]').click();
+    await page.locator('#complete-square').click(); await page.locator('#apply').click(); await done();
+    assert.equal(await page.locator('.left-plate .written-square').count(),1);
+    check('Real touch divides 2x² − 3x − 2 by 2 and leaves square completion available');
+    await divideBeforeCompleting('w6-10', 'l.0', '3', 'x²');
+    assert.match(await page.locator('[data-node="l.1"]').getAttribute('aria-label'), /^−4x,/);
+    await divideBeforeCompleting('w6-4', 'l.1', '−3', '−2/3x²');
+    assert.match(await page.locator('[data-node="l.1"]').getAttribute('aria-label'), /^x,/);
+    check('Positive quadratic and negative linear coefficients divide both members with their sign');
     await page.setViewportSize({ width: 390, height: 844 }); await open('w1-5');
     await begin('[data-node="l.0"]', true); await page.keyboard.press('Escape'); await page.mouse.up(); assert.match(await text('.left-plate .blocks'), /2\s*x.*3/); assert.equal(await text('#moves'), '0');
     await begin('[data-node="l.1"]'); await page.setViewportSize({ width: 430, height: 932 }); await page.mouse.up(); assert.equal(await text('#moves'), '0'); assert.match(await text('.left-plate .blocks'), /2\s*x.*3/);
