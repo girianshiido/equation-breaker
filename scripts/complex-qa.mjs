@@ -52,9 +52,22 @@ try {
     assert.equal(await text('.fn-line'),'z2−(3i)2=0');
     await action('factor');
     assert.equal(await text('.fn-line'),'(z−3i)(z+3i)=0');
-    await action('split');
+    await page.getByRole('button',{name:/Distinguer les cas/}).tap();
+    assert.equal(await text('.fn-line'),'z−3i=0');
+    await page.evaluate(() => {
+        const save = JSON.parse(localStorage.getItem('equation-breaker-v1'));
+        const events = save.complex.active.events;
+        events[events.length - 1] = 'split';
+        localStorage.setItem('equation-breaker-v1', JSON.stringify(save));
+    });
+    await page.reload();
+    await page.locator('#cx-resume').tap();
+    assert.equal(await text('.fn-line'),'z−3i=0');
+    await drag('shift');
     assert.equal(await text('.fn-line'),'z=3i');
     await check();
+    assert.equal(await text('.fn-line'),'z+3i=0');
+    await drag('shift');
     assert.equal(await text('.fn-line'),'z=−3i');
     await check();
     assert.equal(await text('.sys-solution'),'S={3i;−3i}');

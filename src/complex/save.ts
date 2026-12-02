@@ -29,9 +29,18 @@ export function decodeComplex(value: unknown): ComplexData {
     if (!record(active) || typeof active.level !== 'string' || !Array.isArray(active.events) || active.events.length > 200) return data;
     const level = getComplexLevel(active.level);
     if (!level || !active.events.every(action => typeof action === 'string' && allowed.has(action))) return data;
-    const events = active.events as Action[];
+    let events = active.events as Action[];
     try {
-        replayComplex(level, events);
+        const states = replayComplex(level, events);
+        const oldSplit = events.findIndex((action, index) => action === 'split' && states[index].kind === 'product');
+        if (oldSplit >= 0) {
+            const updated = [...events];
+            updated[oldSplit] = 'split-product';
+            try {
+                replayComplex(level, updated);
+                events = updated;
+            } catch { /* Keep confirmed cases that used the earlier sequence. */ }
+        }
         data.active = { level: level.id, events, moves: Math.max(events.filter(complexMove).length, count(active.moves)),
             errors: count(active.errors), hints: count(active.hints) };
     } catch { /* Invalid history cannot replace the saved results. */ }

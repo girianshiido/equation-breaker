@@ -18,11 +18,34 @@ it('réécrit +9 en −(3i)², factorise, puis valide deux cas distincts', () =>
     const markup = equationHTML(state)[0];
     expect(markup).toContain('−');
     expect(markup).toContain('3<i>i</i>');
-    state = apply(apply(state, 'factor'), 'split');
+    state = apply(apply(state, 'factor'), 'split-product');
     if (state.kind !== 'cases') throw Error('Expected cases');
     expect(state.radicand).toEqual(gaussian(-9));
     expect(state.lines).toHaveLength(2);
-    expect(apply(state, 'confirm')).toMatchObject({ active: 1, lines: [{ done: true }, { done: false }] });
+    expect(() => apply(state, 'confirm')).toThrow();
+    expect(apply(apply(state, 'isolate'), 'confirm')).toMatchObject({ active: 1, lines: [{ done: true }, { done: false }] });
+});
+
+it('ouvre z − 2i = 0 puis z + 2i = 0 et attend la transposition dans chaque cas', () => {
+    const eq = { a: gaussian(1), b: gaussian(), c: gaussian(4), right: gaussian() };
+    const product = apply(apply(initial(eq), 'write-0'), 'factor');
+    const text = (state: State) => equationHTML(state).join('=').replace(/<[^>]*>/g, '');
+    expect(text(product)).toBe('(z−2i)(z+2i)=0');
+    const first = apply(product, 'split-product');
+    expect(text(first)).toBe('z−2i=0');
+    const isolated = apply(first, 'isolate');
+    expect(text(isolated)).toBe('z=2i');
+    const second = apply(isolated, 'confirm');
+    expect(text(second)).toBe('z+2i=0');
+    expect(text(apply(second, 'isolate'))).toBe('z=−2i');
+});
+
+it('valide directement un facteur déjà réduit à z', () => {
+    const root = gaussian(0, -2);
+    const product: State = { kind:'product', shift:root, radicand:gMul(root,root) };
+    const cases = apply(product, 'split-product');
+    expect(cases).toMatchObject({ lines:[{ isolated:false },{ isolated:true }] });
+    expect(equationHTML(apply(cases, 'case-1'))).toEqual(['<i>z</i>','0']);
 });
 
 it('conserve les solutions en arithmétique exacte pour les 21 niveaux et les exercices générés', () => {
@@ -61,5 +84,10 @@ it('reconstitue l’équation et la sélection des cas après rechargement', () 
     const events: Action[] = ['write-0','factor','split','confirm'];
     const active = { ...newComplexSnapshot(first), events, moves: 3 };
     expect(decodeComplex({active}).active).toEqual(active);
+    const justSplit = {...active, events:events.slice(0,-1)};
+    expect(decodeComplex({active:justSplit}).active?.events).toEqual(['write-0','factor','split-product']);
+    const newEvents: Action[] = ['write-0','factor','split-product','isolate','confirm'];
+    const updated = { ...active, events:newEvents, moves:4 };
+    expect(decodeComplex({active:updated}).active).toEqual(updated);
     expect(decodeComplex({active:{ ...active, events:['factor'] }}).active).toBeNull();
 });

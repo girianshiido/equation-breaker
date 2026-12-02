@@ -5,11 +5,11 @@ type Term = { value: Gaussian; written?: true };
 type Polynomial = Quadratic & { kind: 'polynomial'; written?: true };
 type CompletedSquare = { kind: 'square'; shift: Gaussian; terms: Term[]; right: Gaussian };
 type Product = { kind: 'product'; shift: Gaussian; radicand: Gaussian };
-type Cases = { kind: 'cases'; shift: Gaussian; radicand: Gaussian; active: number;
+type Cases = { kind: 'cases'; shift: Gaussian; radicand: Gaussian; active: number; fromProduct: boolean;
     lines: { sign: 1 | -1; isolated: boolean; done: boolean }[] };
 export type State = Polynomial | CompletedSquare | Product | Cases;
 export const actions = ['divide', 'complete', 'move-0', 'move-1', 'move-right', 'merge', 'write-0', 'write-1',
-    'factor', 'split', 'isolate', 'confirm', 'case-0', 'case-1'] as const;
+    'factor', 'split', 'split-product', 'isolate', 'confirm', 'case-0', 'case-1'] as const;
 export type Action = typeof actions[number];
 
 const one = gaussian(1);
@@ -25,10 +25,14 @@ export function canFactor(state: CompletedSquare) {
     return state.terms.length === 1 && !!state.terms[0].written && gZero(state.right);
 }
 
-function split(shift: Gaussian, radicand: Gaussian): Cases {
+function split(shift: Gaussian, radicand: Gaussian, fromProduct = false): Cases {
     const signs: (1 | -1)[] = gZero(radicand) ? [1] : [1, -1];
-    return { kind: 'cases', shift, radicand, active: 0,
-        lines: signs.map(sign => ({ sign, isolated: gZero(shift), done: false })) };
+    const shiftIsRoot = gEqual(gMul(shift, shift), radicand);
+    const principalSign = shift.re.n > 0n || shift.re.n === 0n && shift.im.n >= 0n ? 1 : -1;
+    return { kind: 'cases', shift, radicand, active: 0, fromProduct,
+        lines: signs.map(sign => ({
+            sign, isolated: fromProduct ? shiftIsRoot && sign === principalSign : gZero(shift), done: false
+        })) };
 }
 
 export function apply(state: State, action: Action): State {
@@ -65,6 +69,8 @@ export function apply(state: State, action: Action): State {
         if (action === 'factor' && canFactor(state)) return { kind: 'product', shift, radicand: gNeg(terms[0].value) };
         if (action === 'split' && !terms.length) return split(shift, right);
     } else if (state.kind === 'product') {
+        if (action === 'split-product') return split(state.shift, state.radicand, true);
+        // Previously saved cases started with their root in the right member.
         if (action === 'split') return split(state.shift, state.radicand);
     } else {
         const current = state.lines[state.active];

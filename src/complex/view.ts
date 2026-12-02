@@ -36,7 +36,7 @@ function controls(state: State, selected: Selection): string {
         if (rewrite) return rewrite;
         return help('Sélectionne les termes en z² et en z.');
     }
-    if (state.kind === 'product') return button('split', 'Ouvrir les cas du produit nul');
+    if (state.kind === 'product') return button('split-product', '⋈ Distinguer les cas');
     if (state.kind === 'cases') return help(state.lines[state.active].isolated ? 'Valide la valeur de z avec la coche.'
         : 'Glisse la constante de l’autre côté pour isoler z.');
     if (!state.terms.length) return button('split', gZero(state.right) ? 'Résoudre le carré nul' : 'Ouvrir les deux cas du carré');

@@ -15,18 +15,18 @@ function cartesianHTML(q: Cartesian): string {
     const sign = sSign(q.im);
     if (!sign) return scalarHTML(q.re);
     const magnitude = sign < 0 ? sNeg(q.im) : q.im;
-    const imag = (sEqual(magnitude, scalar(1)) ? '' : scalarHTML(magnitude)) + i;
+    const coefficient = magnitude.size > 1 ? fenced(scalarHTML(magnitude)) : sEqual(magnitude, scalar(1)) ? '' : scalarHTML(magnitude);
+    const imag = coefficient + i;
     return q.re.size ? scalarHTML(q.re) + operator(sign < 0 ? '−' : '+') + imag : (sign < 0 ? '−' : '') + imag;
 }
 
 export const gaussianHTML = (q: Gaussian) => cartesianHTML(cartesian(q));
 const grouped = (q: Gaussian) => q.re.n && q.im.n ? fenced(gaussianHTML(q)) : gaussianHTML(q);
 
-function rootHTML(q: Gaussian, group = false): string {
+function rootHTML(q: Gaussian): string {
     const root = complexRoot(q);
     if (root.kind === 'principal') return radicalHTML(gaussianHTML(root.radicand));
-    const body = cartesianHTML(root.value);
-    return group && root.value.re.size && root.value.im.size ? fenced(body) : body;
+    return cartesianHTML(root.value);
 }
 
 export function solutionHTML(shift: Gaussian, radicand: Gaussian, sign: 1 | -1): string {
@@ -36,9 +36,12 @@ export function solutionHTML(shift: Gaussian, radicand: Gaussian, sign: 1 | -1):
         const radical = radicalHTML(gaussianHTML(root.radicand));
         return gZero(offset) ? (sign < 0 ? '−' : '') + radical : gaussianHTML(offset) + operator(sign < 0 ? '−' : '+') + radical;
     }
-    const { re, im } = root.value;
-    return cartesianHTML({ re: sAdd(scalar(offset.re), sign < 0 ? sNeg(re) : re),
-        im: sAdd(scalar(offset.im), sign < 0 ? sNeg(im) : im) });
+    return cartesianHTML(translate(root.value, offset, sign));
+}
+
+function translate(root: Cartesian, offset: Gaussian, sign: number): Cartesian {
+    return { re: sAdd(scalar(offset.re), sign < 0 ? sNeg(root.re) : root.re),
+        im: sAdd(scalar(offset.im), sign < 0 ? sNeg(root.im) : root.im) };
 }
 
 type Slot = 'quadratic' | 'linear' | '0' | '1' | 'right' | 'shift';
@@ -52,6 +55,24 @@ function term(q: Gaussian, variable = ''): DisplayTerm {
     return { html: (unit && variable ? '' : grouped(value)) + variable, negative };
 }
 const writtenTerm = (q: Gaussian): DisplayTerm => ({ html: square(rootHTML(gNeg(q))), negative: true });
+
+function productFactor(shift: Gaussian, radicand: Gaussian, sign: 1 | -1, selection?: Selection): string {
+    const root = complexRoot(radicand);
+    let constant: DisplayTerm;
+    if (root.kind === 'principal') {
+        const radical = radicalHTML(gaussianHTML(radicand));
+        constant = gZero(shift) ? { html: radical, negative: sign === 1 }
+            : { html: fenced(gaussianHTML(shift) + operator(sign === 1 ? '−' : '+') + radical), negative: false };
+    } else {
+        const { re, im } = translate(root.value, shift, -sign);
+        if (!re.size && !im.size) return z;
+        const negative = !im.size && sSign(re) < 0 || !re.size && sSign(im) < 0;
+        const body = cartesianHTML(negative ? { re: sNeg(re), im: sNeg(im) } : { re, im });
+        const grouped = re.size > 1 || re.size > 0 && im.size > 0;
+        constant = { html: grouped ? fenced(body) : body, negative };
+    }
+    return z + piece(constant, false, selection, 'shift', 'isolate');
+}
 
 function piece(display: DisplayTerm, leading: boolean, selection?: Selection, slot?: Slot, move?: Action): string {
     const sign = leading ? display.negative ? '−' : '' : operator(display.negative ? '−' : '+');
@@ -80,10 +101,11 @@ export function equationHTML(state: State, selection?: Selection): [string, stri
         return [left, right];
     }
     if (state.kind === 'product') {
-        const root = rootHTML(state.radicand, true);
-        return [fenced(base() + operator('−') + root) + fenced(base() + operator('+') + root), '0'];
+        const factors = ([1, -1] as const).map(sign => productFactor(state.shift, state.radicand, sign));
+        return [factors.map(factor => factor === z ? factor : fenced(factor)).join(''), '0'];
     }
     const current = state.lines[state.active];
+    if (state.fromProduct && !current.isolated) return [productFactor(state.shift, state.radicand, current.sign, selection), '0'];
     return [current.isolated ? z : base(selection), solutionHTML(current.isolated ? state.shift : gaussian(), state.radicand, current.sign)];
 }
 
