@@ -1,4 +1,4 @@
-import { equal, neg, one, rat, str, zero, type Rational } from '../math/rational';
+import { add, div, equal, gcd, mul, neg, one, rat, str, zero, type Rational } from '../math/rational';
 import { c } from '../math/ast';
 import { math, fenced } from '../ui/math';
 import { argumentDivisor, exponential, isArgumentMove, lambertExponent, lambertSubstitution, type Action, type Affine, type ArgumentMove, type Exponential, type FunctionName, type Region, type State, type Value } from './engine';
@@ -32,18 +32,36 @@ export function exponentialHTML(value: Exponential): string {
     return q.d === 1n ? numerator : frac(numerator, String(q.d));
 }
 export function valueHTML(value: Value): string {
-    switch (value.kind) {
-        case 'rational': return qmath(value.q);
-        case 'ln': return ln(qmath(value.q));
-        case 'exp': return ePower(qmath(value.r));
-        case 'w': return w(exponentialHTML(value.z), value.branch);
-        case 'add': return valueHTML(value.body) + signed(value.q,qmath(abs(value.q)));
-        case 'divide': return (value.q.n < 0n ? '−' : '') + frac(valueHTML(value.body),qmath(abs(value.q)));
+    let scale = rat(1);
+    let offset = rat(0);
+    while (value.kind === 'add' || value.kind === 'divide') {
+        if (value.kind === 'add') offset = add(offset, mul(scale, value.q));
+        else scale = div(scale, value.q);
+        value = value.body;
     }
+
+    let atom: string;
+    switch (value.kind) {
+        case 'rational': return qmath(add(mul(scale, value.q), offset));
+        case 'ln': atom = ln(qmath(value.q)); break;
+        case 'exp': atom = ePower(qmath(value.r)); break;
+        case 'w': atom = w(exponentialHTML(value.z), value.branch); break;
+    }
+
+    const denominator = scale.d / gcd(scale.d, offset.d) * offset.d;
+    const coefficient = mul(scale, rat(denominator));
+    const constant = mul(offset, rat(denominator));
+    const symbolic = (one(abs(coefficient)) ? '' : qmath(abs(coefficient))) + atom;
+    const numerator = coefficient.n > 0n
+        ? symbolic + signed(constant, qmath(abs(constant)))
+        : zero(constant) ? '−' + symbolic : qmath(constant) + signed(coefficient, symbolic);
+    return denominator === 1n ? numerator : frac(numerator, String(denominator));
 }
 type Grip = 'divide' | 'transpose' | 'move-log' | 'move-lambert-scalar' | 'move-lambert-exponential';
-const grip = (action: Grip, html: string, interactive: boolean, sign = '') => interactive
-    ? `<button type="button" class="fn-grip" data-fn-grip="${action}" data-fn-sign="${sign}" title="${action === 'divide' || action.startsWith('move-lambert-') ? 'Diviser les deux membres' : 'Déplacer le terme'}">${html}</button>`
+const grip = (action: Grip, html: string, interactive: boolean, sign = '', side = 'left') => interactive
+    ? `<button type="button" class="fn-grip" data-fn-grip="${action}" data-fn-sign="${sign}" data-fn-side="${side}"
+        ${action === 'divide' && html === '−' ? 'aria-label="Saisir le coefficient −1"' : ''}
+        title="${action === 'divide' || action.startsWith('move-lambert-') ? 'Diviser les deux membres' : 'Déplacer le terme'}">${html}</button>`
     : html;
 
 function argumentMember(f: Affine, side: 'left' | 'right', factorAvailable: boolean): string {
@@ -52,7 +70,8 @@ function argumentMember(f: Affine, side: 'left' | 'right', factorAvailable: bool
         const hold = factorAvailable && action.endsWith('-x') ? ' data-fn-factor title="Appui prolongé pour saisir le coefficient"' : '';
         const button = `<button type="button" class="fn-grip" data-fn-grip="${action}" data-fn-side="${side}"${hold}
             data-fn-sign="${negative ? '−' : '+'}" aria-label="Déplacer ${label}">${body}</button>`;
-        return `<span class="fn-movable-term">${leading ? (negative ? '−' : '') + button : signed(q, button)}</span>`;
+        const minus = hold && equal(q, rat(-1)) ? grip('divide', '−', true, '', side) : '−';
+        return `<span class="fn-movable-term">${leading ? (negative ? minus : '') + button : signed(q, button)}</span>`;
     };
     const hasX = !zero(f.a);
     const unitCoefficient = one(abs(f.a));

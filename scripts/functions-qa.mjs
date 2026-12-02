@@ -20,13 +20,17 @@ const equation = async () => {
     await page.locator('.fn-game[aria-busy=false]').waitFor();
     return (await members().allTextContents()).map(text => text.trim()).join('');
 };
-async function drag(action, toRight, flippedSign) {
+async function drag(action, toRight, flippedSign, carried) {
     const grip = page.locator(`[data-fn-grip="${action}"]`);
     await grip.scrollIntoViewIfNeeded();
     const at = await grip.boundingBox();
     const end = await (toRight ? members().last() : members().first()).boundingBox();
     const x = at.x + at.width/2, y = at.y + at.height/2, dx = end.x + end.width/2;
     await cdp.send('Input.dispatchTouchEvent', { type:'touchStart', touchPoints:[{x,y}] });
+    if (carried) {
+        await cdp.send('Input.dispatchTouchEvent', { type:'touchMove', touchPoints:[{x,y:y-12}] });
+        assert.equal(await page.locator('.fn-ghost').textContent(), carried);
+    }
     for (let i=1;i<=5;i++)
         await cdp.send('Input.dispatchTouchEvent', { type:'touchMove', touchPoints:[{x:x+(dx-x)*i/5,y}] });
     assert.equal(await page.locator('.fn-equal-suspended').textContent(),'⋯');
@@ -81,6 +85,24 @@ try {
     console.log('Transposition tactile et résolution validées.');
 
     await map();
+    await open('w10-6');
+    await click('exp');
+    await click('transpose');
+    await click('divide');
+    assert.equal(await equation(), 'x=4−e−2');
+    assert.equal(await formula().locator('.fraction').count(),0);
+    await check();
+    assert.equal((await result().innerText()).replace(/\s/g,''),'S={4−e−2}');
+
+    await map();
+    await open('w10-16');
+    for (const action of ['transpose','divide','exp','transpose','divide']) await click(action);
+    await equation();
+    assert.deepEqual((await formula().locator('.fraction > span').allTextContents()).map(text=>text.trim()),['5−e−2','2']);
+    await check();
+    assert.deepEqual((await result().locator('.fraction > span').allTextContents()).map(text=>text.trim()),['5−e−2','2']);
+
+    await map();
     await open('w10-9');
     await click('ln');
     assert.equal(await equation(), '3x−1=x+4');
@@ -114,7 +136,11 @@ try {
         assert.equal(await page.locator('[data-fn-action="empty"]').count(),0);
         await page.locator('[data-fn-grip="move-right-x"]').press('Enter');
         await drag('move-left-constant', true);
-        await click('divide');
+        if (valid) await click('divide');
+        else {
+            assert.equal(await equation(), '−x=−2');
+            await drag('divide', true, '÷', '−1');
+        }
         assert.equal(await equation(), 'x=2');
         await click('empty');
         if (valid) {

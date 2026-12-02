@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import { affine, apply, argumentDivisor, compareLambertMinimum, exponential, lambertExponent, lambertProductArgument, lambertSubstitution, realBranches, solution, terminal, type Action, type State, type Value } from '../src/functions/engine';
 import { exponentialWorld, functionLevels, generatedFunction, getFunctionLevel, lambertWorld, type FunctionLevel } from '../src/functions/levels';
 import { decodeFunctions, finishFunctionDraft, freshFunctions, newSnapshot, replay, saveFunctionDraft } from '../src/functions/save';
+import { equationHTML, reductionHTML, valueHTML } from '../src/functions/render';
 import { one, rat, str, zero, type Rational } from '../src/math/rational';
 
 const run = (level: FunctionLevel, actions: Action[]): State => actions.reduce<State>(apply, level.equation);
@@ -38,6 +39,19 @@ it('permet les deux premières démarches et calcule les mêmes solutions symbol
     expect(solution(run(find('w10-4'), ['divide','exp','transpose','divide']))?.map(evaluate)[0]).toBeCloseTo((3+Math.exp(2/5))/2);
 });
 
+it('réduit les divisions symboliques par −1 et −2 après le dépôt', () => {
+    const before = run(find('w10-6'), ['exp', 'transpose']);
+    const after = apply(before, 'divide');
+    expect(reductionHTML(before, after, 'divide')?.[1]).toContain('</span><span>−1</span></span>');
+    const text = (html: string) => html.replace(/<[^>]*>/g, '');
+    expect(text(equationHTML(after)![1])).toBe('4−e−2');
+    expect(text(valueHTML(solution(after)![0]))).toBe('4−e−2');
+    const fraction = equationHTML(run(find('w10-16'), ['transpose','divide','exp','transpose','divide']))![1];
+    expect(fraction).toMatch(/^<span class="fraction"><span>5.*<\/span><span>2<\/span><\/span>$/);
+    expect(text(fraction)).toBe('5−e−22');
+    expect(valueHTML(solution(run(find('w10-4'), ['divide','exp','transpose','divide']))![0])).toContain('class="fraction"');
+});
+
 it('déplace les termes dans les deux sens et valide x dans l’un ou l’autre membre', () => {
     const level = find('w10-9');
     const leftPath: Action[] = ['ln','move-right-x','move-left-constant','divide'];
@@ -57,7 +71,11 @@ it('accepte uniquement le rejet d’une valeur hors du domaine du logarithme', (
     expect(solution(apply(zeroLevel.equation,'empty'))).toEqual([]);
     const moves: Action[] = ['exp','move-right-x','move-left-constant','divide'];
     expect(() => apply(run(find('w10-11'), moves.slice(0,-1)), 'empty')).toThrow();
-    const outside = run(find('w10-11'), moves);
+    const beforeDivision = run(find('w10-11'), moves.slice(0,-1));
+    const minusGrip = equationHTML(beforeDivision, true)![0];
+    expect(minusGrip).toContain('data-fn-grip="divide"');
+    expect(minusGrip).toContain('aria-label="Saisir le coefficient −1"');
+    const outside = apply(beforeDivision, 'divide');
     expect(solution(outside)).toBeNull();
     expect(solution(apply(outside,'empty'))).toEqual([]);
     const inside = run(find('w10-10'), moves);
