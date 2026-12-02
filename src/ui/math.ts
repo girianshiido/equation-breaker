@@ -57,8 +57,12 @@ function interactiveTerm(t: Expr, reveal: boolean): string {
     if(signedSquare(t))return math(t);
     const m = monomial(t);
     const algebraic = algebraicFactor(t);
-    if (algebraic) return `<span class="factor-grip" data-grip="algebraic-coefficient">${math(scalarExpr(algebraic.q))}</span>`
-        + (algebraic.base.kind === 'sum' ? fenced(math(algebraic.base)) : math(algebraic.base));
+    if (algebraic) {
+        const coefficient = scalarExpr(algebraic.q);
+        const text = math(coefficient);
+        return `<span class="factor-grip" data-grip="algebraic-coefficient">${coefficient.kind === 'sum' ? fenced(text) : text}</span>`
+            + (algebraic.base.kind === 'sum' ? fenced(math(algebraic.base)) : math(algebraic.base));
+    }
     const group = m ? null : groupedFactor(t);
     if ((!m || !m.degree) && !group) return math(t);
     const q = group?.q ?? m!.q, negative = q.n < 0n, abs = negative ? neg(q) : q;
@@ -79,9 +83,12 @@ export function blocks(e: Expr, side: 'l' | 'r', selected: string[], highlight: 
         const separateMinus = i > 0 && negative && !revealMinusOne;
         const shown = separateMinus ? (sq?.sign===-1?t.kind==='product'?t.factors[1]:t : m ? mono(neg(m.q), m.degree)
             : algebraic ? product(scalarExpr(sNeg(algebraic.q)), algebraic.base)
-            : em ? exactMonoExpr(sNeg(em.q),em.degree) : product(c(neg(group!.q)), group!.base)) : t;
+            : em ? exactMonoExpr(sNeg(em.q),em.degree)
+            : one(neg(group!.q)) ? group!.base : product(c(neg(group!.q)), group!.base)) : t;
         const operator = i ? `<span class="term-operator" aria-hidden="true">${separateMinus ? '−' : '+'}</span>` : '';
-        return `<span class="term-unit ${i ? 'has-sign' : ''}">${operator}<button type="button" class="block ${type} ${selected.includes(id) ? 'selected' : ''} ${highlight.includes(id) ? 'hinted' : ''}" data-node="${id}" aria-pressed="${selected.includes(id)}" aria-label="${escape(format(t))}, membre ${side === 'l' ? 'gauche' : 'droit'}"><span class="math-expression">${raw ? math(shown, true) : interactiveTerm(shown, selected.includes(id))}</span></button></span>`;
+        const body = raw ? math(shown, true) : interactiveTerm(shown, selected.includes(id));
+        const content = shown.kind === 'sum' && (separateMinus || i > 0 && body.startsWith('−')) ? fenced(body) : body;
+        return `<span class="term-unit ${i ? 'has-sign' : ''}">${operator}<button type="button" class="block ${type} ${selected.includes(id) ? 'selected' : ''} ${highlight.includes(id) ? 'hinted' : ''}" data-node="${id}" aria-pressed="${selected.includes(id)}" aria-label="${escape(format(t))}, membre ${side === 'l' ? 'gauche' : 'droit'}"><span class="math-expression">${content}</span></button></span>`;
     }).join('');
 }
 

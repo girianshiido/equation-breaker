@@ -84,6 +84,24 @@ it('restaure les racines manipulables à chaque étape d’un parcours irrationn
  }
  expect(g.won).toBe(true);
 });
+it('groupe la constante soustraite dans le second cas du Radical déplacé',()=>{
+    const game=start(campaign.find(level=>level.id==='w6-6')!);
+    perform(game,{kind:'complete-square',ids:['l.0','l.1']});
+    perform(game,{kind:'combine',ids:['l.1','l.2']});
+    perform(game,{kind:'write-square',id:'l.1'});
+    perform(game,{kind:'difference-squares',ids:['l.0','l.1']});
+    perform(game,{kind:'split'});
+    perform(game,{kind:'branch',index:1});
+    expect(equationText(game.s.eq)).toBe('x + 1 − √(2) = 0');
+    for (const raw of [false,true]) {
+        const html=blocks(game.s.eq.left,'l',[],[],raw);
+        expect(html).toContain('class="term-operator" aria-hidden="true">−</span>');
+        expect(html).toContain('<span class="math-expression"><span class="math-group">');
+        expect(html).toContain('class="math-group-content">−1 + <span class="radical"');
+        const rational=blocks(equation('3-(x+2)=0').left,'l',[],[],raw);
+        expect(rational).toContain('class="math-group-content"><i>x</i> + 2</span>');
+    }
+});
 it('restaure les anciennes extractions symboliques sans imposer des portes nouvelles',()=>{
  const level=campaign.find(l=>l.id==='w6-11')!,g=start(level);perform(g,{kind:'square-roots',exact:false});
  const old=snapshot(g,'campaign',0,0) as {events:Record<string,unknown>[]};delete old.events[0].exact;

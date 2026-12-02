@@ -127,6 +127,18 @@ try {
     await select('l.0');await select('l.1');await page.locator('#difference-squares').click();await page.locator('#apply').click();await page.waitForFunction(()=>document.querySelector('.game')?.getAttribute('aria-busy')==='false');
     assert.match(await page.locator('[data-node="l"]').getAttribute('aria-label'),/x − 2.*x − 3/);
     report.push({test:'Explicit compensation, manual constant fusion, square preparation and chosen difference identity',passed:true});
+    await openLevel(plans.find(p=>p.id==='w6-6'));
+    await act({kind:'complete-square',ids:['l.0','l.1']});
+    await act({kind:'combine',ids:['l.1','l.2']});
+    await act({kind:'write-square',id:'l.1'});
+    await act({kind:'difference-squares',ids:['l.0','l.1']});
+    await act({kind:'split'});
+    await act({kind:'branch',index:1});
+    const radicalTerm=page.locator('.left-plate [data-node="l.1"]');
+    assert.equal(await radicalTerm.locator('.math-fence').count(),2);
+    assert.match(await radicalTerm.locator('.math-group-content').innerText(),/−1\s*\+.*2/s);
+    assert.equal(await page.locator('.left-plate .term-operator').innerText(),'−');
+    report.push({test:'Second Radical déplacé case groups the complete subtraction',passed:true});
     await openLevel(plans.find(p=>p.id==='w6-10'));await select('l.0');await select('l.1');
     assert.match(await page.locator('#factor-x').innerText(),/Mettre x/);assert.match(await page.locator('#factor-common').innerText(),/3x/);
     await page.locator('#factor-common').click();await page.locator('#apply').click();await page.waitForFunction(()=>document.querySelector('.game')?.getAttribute('aria-busy')==='false');
